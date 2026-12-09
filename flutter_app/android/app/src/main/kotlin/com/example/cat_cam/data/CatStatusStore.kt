@@ -25,6 +25,12 @@ data class CatStatus(
     val activity: String = "",
     /** 이번에 감지되기 시작한 시각. */
     val detectedSinceMillis: Long = 0L,
+    /** 반려동물 지금 상태 (기록 탭에서 가족이 고른 것, 예: "산책 중"). 비어 있으면 없음. */
+    val petText: String = "",
+    /** 그 상태가 시작된 시각. */
+    val petSinceMillis: Long = 0L,
+    /** 그 상태를 시작한 사람 별명. */
+    val petBy: String = "",
 )
 
 /**
@@ -43,6 +49,9 @@ object CatStatusStore {
     private const val KEY_SNAPSHOT_VER = "snapshot_ver"
     private const val KEY_ACTIVITY = "activity"
     private const val KEY_SINCE = "since"
+    private const val KEY_PET_TEXT = "pet_text"
+    private const val KEY_PET_SINCE = "pet_since"
+    private const val KEY_PET_BY = "pet_by"
     private const val SNAPSHOT_FILE = "latest_snapshot.jpg"
 
     private val _state = MutableStateFlow(CatStatus())
@@ -59,6 +68,9 @@ object CatStatusStore {
             snapshotVersion = p.getLong(KEY_SNAPSHOT_VER, 0L),
             activity = p.getString(KEY_ACTIVITY, "") ?: "",
             detectedSinceMillis = p.getLong(KEY_SINCE, 0L),
+            petText = p.getString(KEY_PET_TEXT, "") ?: "",
+            petSinceMillis = p.getLong(KEY_PET_SINCE, 0L),
+            petBy = p.getString(KEY_PET_BY, "") ?: "",
         )
         _state.value = status
         return status
@@ -114,6 +126,14 @@ object CatStatusStore {
         refreshSurfaces(app, next)
     }
 
+    /** 반려동물 지금 상태 (Flutter 기록 탭 → 위젯). text가 비면 지운다. */
+    suspend fun setPetStatus(context: Context, text: String, sinceMillis: Long, by: String) {
+        val app = context.applicationContext
+        val next = load(app).copy(petText = text, petSinceMillis = sinceMillis, petBy = by)
+        save(app, next)
+        CatCamWidget().updateAll(app)
+    }
+
     suspend fun setLiveUpdateEnabled(context: Context, enabled: Boolean) {
         val app = context.applicationContext
         val next = load(app).copy(liveUpdateEnabled = enabled)
@@ -131,6 +151,9 @@ object CatStatusStore {
             putLong(KEY_SNAPSHOT_VER, s.snapshotVersion)
             putString(KEY_ACTIVITY, s.activity)
             putLong(KEY_SINCE, s.detectedSinceMillis)
+            putString(KEY_PET_TEXT, s.petText)
+            putLong(KEY_PET_SINCE, s.petSinceMillis)
+            putString(KEY_PET_BY, s.petBy)
         }
         _state.value = s
     }

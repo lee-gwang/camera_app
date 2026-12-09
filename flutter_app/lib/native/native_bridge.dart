@@ -26,6 +26,12 @@ abstract final class NativeBridge {
     if (Platform.isIOS) _call<void>('setRtcAudioInUse', inUse);
   }
 
+  /// 반려동물 지금 상태(산책 중 등)를 위젯에 보낸다: (문구, 시작 시각 밀리초, 누가 시작했는지). null이면 지움.
+  /// 안드로이드: 홈 화면 위젯, iOS: 잠금화면·다이나믹 아일랜드 Live Activity.
+  static void setPetStatus((String, int, String)? s) {
+    _call<void>('setPetStatus', s == null ? null : {'text': s.$1, 'since': s.$2, 'by': s.$3});
+  }
+
   // ---- 안드로이드: 감지 상태·위젯·Live Update·떠다니는 고양이 ----
 
   static Future<CatStatus> status() async {

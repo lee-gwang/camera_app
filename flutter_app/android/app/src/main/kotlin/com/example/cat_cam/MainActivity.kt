@@ -45,6 +45,16 @@ class MainActivity : FlutterActivity() {
                     )
                     result.success(null)
                 }
+                "setPetStatus" -> lifecycleScope.launch {
+                    val m = call.arguments as? Map<*, *>
+                    CatStatusStore.setPetStatus(
+                        context,
+                        text = m?.get("text") as? String ?: "",
+                        sinceMillis = (m?.get("since") as? Number)?.toLong() ?: 0L,
+                        by = m?.get("by") as? String ?: "",
+                    )
+                    result.success(null)
+                }
                 "setLiveUpdateEnabled" -> lifecycleScope.launch {
                     CatStatusStore.setLiveUpdateEnabled(context, call.arguments as? Boolean ?: true)
                     result.success(null)

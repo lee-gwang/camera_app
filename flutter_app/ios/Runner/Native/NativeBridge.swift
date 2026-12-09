@@ -19,6 +19,15 @@ enum NativeBridge {
         case "setRtcAudioInUse":
             RtcAudio.set(call.arguments as? Bool ?? false)
             result(nil)
+        case "setPetStatus":
+            let m = call.arguments as? [String: Any]
+            let ms = (m?["since"] as? NSNumber)?.doubleValue ?? 0
+            CatLiveActivityDemo.shared.setPet(
+                text: m?["text"] as? String,
+                since: Date(timeIntervalSince1970: ms / 1000),
+                by: m?["by"] as? String ?? ""
+            )
+            result(nil)
         case "liveActivityRunning":
             result(CatLiveActivityDemo.shared.running)
         case "startLiveActivity":

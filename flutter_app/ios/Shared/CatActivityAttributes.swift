@@ -18,6 +18,8 @@ struct CatActivityAttributes: ActivityAttributes {
         var confidence: Int
         /// 이 상태가 시작된 시각 — 위젯에서 "3:12째" 같은 경과 시간이 시스템 타이머로 계속 흐른다.
         var since: Date
+        /// 가족이 기록 탭에서 고른 지금 상태 (예: "산책 중"). 있으면 감지 문구 대신 이걸 보여준다.
+        var petStatus: String? = nil
     }
 
     var catName: String

@@ -60,7 +60,7 @@ private val LiveText = ColorProvider(Color(0xFFFFB3BB))
 private val LiveDot = ColorProvider(Color(0xFFFF4D5E))
 private val IdleBg = ColorProvider(Color(0x26FFFFFF))
 
-/** 홈 화면·잠금화면 위젯: 고양이 감지 여부 + 최근 CCTV 스냅샷. */
+/** 홈 화면·잠금화면 위젯: 반려동물 지금 상태(산책 중 등, 가족 공유) + 고양이 감지 여부 + 최근 CCTV 스냅샷. */
 class CatCamWidget : GlanceAppWidget() {
 
     companion object {
@@ -117,9 +117,21 @@ class CatCamWidget : GlanceAppWidget() {
                     LivePill(status.detected)
                     Spacer(GlanceModifier.height(4.dp))
                     Text(
-                        if (status.detected) "치즈 있어요" else relativeTimeText(status.lastSeenMillis),
+                        when {
+                            status.petText.isNotBlank() -> status.petText
+                            status.detected -> "치즈 있어요"
+                            else -> relativeTimeText(status.lastSeenMillis)
+                        },
                         style = TextStyle(color = Ink, fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
                     )
+                    if (status.petText.isNotBlank()) {
+                        Text(
+                            "${clockText(status.petSinceMillis)}부터",
+                            style = TextStyle(color = InkSoft, fontSize = 11.sp),
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -193,6 +205,19 @@ class CatCamWidget : GlanceAppWidget() {
     @Composable
     private fun Message(status: CatStatus) {
         Column {
+            if (status.petText.isNotBlank()) {
+                Text(
+                    "지금 ${status.petText}",
+                    style = TextStyle(color = Fur, fontSize = 16.sp, fontWeight = FontWeight.Bold),
+                    maxLines = 1,
+                )
+                Text(
+                    "${clockText(status.petSinceMillis)}부터 · ${status.petBy}",
+                    style = TextStyle(color = InkSoft, fontSize = 12.sp),
+                    maxLines = 1,
+                )
+                Spacer(GlanceModifier.height(4.dp))
+            }
             Text(
                 if (status.detected) "치즈가 ${status.activity.ifBlank { "거실에 있어요" }}" else "치즈 자리 비움",
                 style = TextStyle(color = Ink, fontSize = 16.sp, fontWeight = FontWeight.Bold),
@@ -235,6 +260,11 @@ class CatCamWidget : GlanceAppWidget() {
             }
         }
     }
+}
+
+private fun clockText(millis: Long): String {
+    val c = java.util.Calendar.getInstance().apply { timeInMillis = millis }
+    return "%02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
 }
 
 /** 위젯의 ⟳ 버튼: 저장된 최신 상태로 다시 그린다. */

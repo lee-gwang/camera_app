@@ -111,7 +111,7 @@ struct DetailLine: View {
     var body: some View {
         (Text("\(state.detail) · ") +
          Text(state.since, style: .timer) +
-         Text(state.mood == .nap ? "째 쿨쿨" : "째 사냥 중"))
+         Text(state.petStatus != nil ? "째" : state.mood == .nap ? "째 쿨쿨" : "째 사냥 중"))
             .font(.system(size: 12, design: .rounded).monospacedDigit())
             .foregroundStyle(Mock.inkSoft)
             .lineLimit(1)

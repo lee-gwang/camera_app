@@ -32,6 +32,8 @@ final class CatLiveActivityDemo {
     private var frame = 0
     private var napping = false
     private var since = Date()
+    /// 기록 탭의 지금 상태 (Flutter → NativeBridge.setPetStatus).
+    private var pet: (text: String, since: Date, by: String)?
     private let keepAlive = SilentKeepAlive()
 
     private init() {
@@ -66,6 +68,12 @@ final class CatLiveActivityDemo {
         push()
     }
 
+    /// 반려동물 지금 상태가 바뀌면 Live Activity 문구를 바꾼다. nil이면 감지 문구로 돌아간다.
+    func setPet(text: String?, since: Date, by: String) {
+        if let text, !text.isEmpty { pet = (text, since, by) } else { pet = nil }
+        if running { push() }
+    }
+
     func stop() async {
         timer?.invalidate(); timer = nil
         keepAlive.stop()
@@ -77,6 +85,14 @@ final class CatLiveActivityDemo {
     private var currentState: CatActivityAttributes.ContentState {
         var s: CatActivityAttributes.ContentState = napping ? .nap(since: since) : .play(pose: 0, since: since)
         s.frame = frame
+        if let pet {
+            let f = DateFormatter()
+            f.dateFormat = "HH:mm"
+            s.message = "치즈 \(pet.text)"
+            s.detail = "\(f.string(from: pet.since))부터 · \(pet.by)"
+            s.since = pet.since
+            s.petStatus = pet.text
+        }
         return s
     }
 

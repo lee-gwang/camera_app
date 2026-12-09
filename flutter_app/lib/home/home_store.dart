@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../native/native_bridge.dart';
 import '../pairing/pair_info.dart';
 import '../pairing/pairing_store.dart';
 import '../rtc/cloud_signaling.dart';
@@ -13,14 +14,14 @@ import '../usage/usage_log.dart';
 import 'home_models.dart';
 
 /// 집(가족 묶음). 보는 사람(주인) 한 명이 만들고, 가족은 주인의 초대 QR로 들어온다.
-/// 카메라·지금 상태·기록·달성은 집에 붙어 있어서 가족 모두에게 같이 보인다.
+/// 카메라·지금 상태·시간대별 기록은 집에 붙어 있어서 가족 모두에게 같이 보인다.
 /// 카메라 폰이 바뀌어도 주인이 새 카메라를 연동하면 가족에게 자동으로 보인다.
 ///
 /// Firestore (규칙: firestore.rules)
 /// - `homes/{homeId}`: owner, members[uid], names{uid: 별명}, cameras[연동 QR 문자열],
-///   status{k,by,n,at}, totals{상태: 누적}, badges{달성ID: {first, days[]}}, joinCode
+///   status{k,by,n,at,src?} (지금 상태와 시작 시각), joinCode
 /// - `homes/{homeId}/invites/{code}`: expiresAt — 초대 QR (10분 유효)
-/// - `homes/{homeId}/days/{yyyy-MM-dd}`: events[{k,by,n,at}]
+/// - `homes/{homeId}/days/{yyyy-MM-dd}`: events[{k,by,n,at,src?}] — 상태가 바뀐 순간들. 한 기록부터 다음 기록까지가 그 상태였던 구간.
 ///
 /// 사람 구분은 Firebase 익명 로그인 uid (앱을 지우면 새 사람이 된다 — 나중에 계정 로그인으로 바꿀 예정).
 class HomeStore extends ChangeNotifier {
@@ -31,8 +32,8 @@ class HomeStore extends ChangeNotifier {
   static const maxMembers = PairingStore.maxViewers;
   static const inviteValid = Duration(minutes: 10);
 
-  /// 연속 기록(스트릭) 계산에 읽어 오는 날 수.
-  static const _historyDays = 40;
+  /// 읽어 오는 기록 날 수 (기록 화면에서 이전 날짜로 넘겨 볼 수 있는 범위).
+  static const historyDays = 40;
 
   static const _kHomeId = 'home_id';
 
@@ -48,10 +49,8 @@ class HomeStore extends ChangeNotifier {
   String ownerUid = '';
   List<HomeMember> members = const [];
   CurrentStatus? status;
-  Map<String, int> totals = const {};
-  Map<String, List<String>> badges = const {};
 
-  /// 날짜 → 그날 기록 (최근 [_historyDays]일).
+  /// 날짜 → 그날 기록 (최근 [historyDays]일).
   Map<String, List<PetEvent>> days = const {};
 
   /// 집 기능을 쓸 수 있는지 (Firebase 연결 + 로그인 + 집 문서 읽음).
@@ -91,8 +90,6 @@ class HomeStore extends ChangeNotifier {
       'names': {uid!: _pairing.myName},
       // 지금 이 폰에 연동돼 있던 카메라를 그대로 집 카메라로 가져간다.
       'cameras': [for (final c in _pairing.cameras) c.info.toUri()],
-      'totals': <String, int>{},
-      'badges': <String, Object>{},
       'createdAt': FieldValue.serverTimestamp(),
     });
     homeId = id;
@@ -103,7 +100,7 @@ class HomeStore extends ChangeNotifier {
     _homeSub?.cancel();
     _daysSub?.cancel();
     _homeSub = _home.snapshots().listen(_onHome, onError: _onHomeError);
-    final from = dayKey(DateTime.now().subtract(const Duration(days: _historyDays)));
+    final from = dayKey(DateTime.now().subtract(const Duration(days: historyDays)));
     _daysSub = _home
         .collection('days')
         .where(FieldPath.documentId, isGreaterThanOrEqualTo: from)
@@ -124,14 +121,7 @@ class HomeStore extends ChangeNotifier {
       for (final id in ids) HomeMember(id, (names[id] as String?) ?? PairingStore.defaultViewerName, isOwner: id == ownerUid),
     ];
     status = CurrentStatus.fromMap(d['status']);
-    totals = {
-      for (final e in Map<String, dynamic>.from(d['totals'] as Map? ?? {}).entries)
-        if (e.value is int) e.key: e.value as int,
-    };
-    badges = {
-      for (final e in Map<String, dynamic>.from(d['badges'] as Map? ?? {}).entries)
-        e.key: List<String>.from((e.value as Map?)?['days'] as List? ?? const []),
-    };
+    _pushNativeStatus();
     final cams = List<String>.from(d['cameras'] as List? ?? const []);
     _homeCameras = cams;
     if (isOwner) {
@@ -170,9 +160,8 @@ class HomeStore extends ChangeNotifier {
     ownerUid = '';
     members = const [];
     status = null;
-    totals = const {};
-    badges = const {};
     days = const {};
+    _pushNativeStatus();
     notifyListeners();
     await _p?.remove(_kHomeId);
     homeId = null;
@@ -286,87 +275,125 @@ class HomeStore extends ChangeNotifier {
 
   List<PetEvent> eventsOn(String day) => days[day] ?? const [];
 
-  /// 지금 상태를 바꾸고 기록에 1건 쌓는다. 이번 기록으로 새로 받은 달성을 돌려준다.
-  Future<List<AchievementDef>> setStatus(PetStatus s) async {
-    if (!ready || uid == null) return const [];
+  /// 읽어 온 모든 기록 (시간순).
+  List<PetEvent> get _allEvents => [for (final k in days.keys.toList()..sort()) ...eventsOn(k)];
+
+  /// [day] 하루의 타임라인 (0시~24시로 자름, 시간순). 전날부터 이어진 상태는 0시부터 시작한다.
+  List<StatusSegment> segmentsOn(DateTime day) {
+    final dayStart = DateTime(day.year, day.month, day.day);
+    final dayEnd = DateTime(day.year, day.month, day.day + 1);
+    final now = DateTime.now();
+    final all = _allEvents;
+    final out = <StatusSegment>[];
+    for (var i = 0; i < all.length; i++) {
+      final e = all[i];
+      final last = i == all.length - 1;
+      final start = e.time;
+      final end = last ? now : all[i + 1].time;
+      if (!end.isAfter(dayStart) || !start.isBefore(dayEnd)) continue;
+      out.add(StatusSegment(
+        e,
+        start.isBefore(dayStart) ? dayStart : start,
+        end.isAfter(dayEnd) ? dayEnd : end,
+        ongoing: last && now.isBefore(dayEnd),
+      ));
+    }
+    return out;
+  }
+
+  /// [day] 하루 동안 상태별 합계 시간.
+  Map<PetStatus, Duration> totalsOn(DateTime day) {
+    final m = <PetStatus, Duration>{};
+    for (final s in segmentsOn(day)) {
+      m[s.status] = (m[s.status] ?? Duration.zero) + s.duration;
+    }
+    return m;
+  }
+
+  /// 지금부터 [s] 상태 시작 (이전 상태는 지금 끝난다). 이미 그 상태면 아무것도 안 한다.
+  Future<void> setStatus(PetStatus s) async {
+    if (!ready || uid == null || status?.status == s) return;
     final e = PetEvent(status: s, by: uid!, byName: _pairing.myName, at: DateTime.now().millisecondsSinceEpoch);
     final day = today;
 
     // 화면에 바로 보이게 먼저 반영 (스냅샷이 오면 서버 값으로 바뀐다).
     days = {...days, day: [...eventsOn(day), e]};
     status = CurrentStatus(s, e.byName, e.at);
-    totals = {...totals, s.name: (totals[s.name] ?? 0) + 1};
-    final fresh = _newlyEarned();
-    for (final a in fresh) {
-      badges = {...badges, a.id: [...?badges[a.id], day]};
-    }
+    _pushNativeStatus();
     notifyListeners();
 
     final batch = _db.batch()
       ..set(_home.collection('days').doc(day), {
         'events': FieldValue.arrayUnion([e.toMap()]),
       }, SetOptions(merge: true))
-      ..update(_home, {
-        'status': e.toMap(),
-        'totals.${s.name}': FieldValue.increment(1),
-        for (final a in fresh) 'badges.${a.id}.days': FieldValue.arrayUnion([day]),
-        for (final a in fresh)
-          if ((badges[a.id]?.length ?? 0) <= 1) 'badges.${a.id}.first': day,
-      });
+      ..update(_home, {'status': e.toMap()});
     await batch.commit().catchError((Object err) => debugPrint('setStatus failed: $err'));
-    return fresh;
   }
 
-  /// 잘못 누른 기록 지우기 (내가 쓴 것만). 받은 달성은 그대로 둔다.
-  Future<void> deleteEvent(String day, PetEvent e) async {
-    if (e.by != uid) return;
+  /// 잘못 누른 기록 지우기. 지금 상태를 지웠으면 그 전 상태로 돌아간다.
+  Future<void> deleteEvent(PetEvent e) async {
+    final day = dayKey(e.time);
+    final all = _allEvents;
+    final idx = all.indexWhere((x) => x.at == e.at && x.by == e.by);
+    final wasCurrent = idx >= 0 && idx == all.length - 1;
+    final prev = idx > 0 ? all[idx - 1] : null;
     days = {...days, day: eventsOn(day).where((x) => x.at != e.at || x.by != e.by).toList()};
+    if (wasCurrent) {
+      status = prev == null ? null : CurrentStatus(prev.status, prev.byName, prev.at, byAi: prev.byAi);
+      _pushNativeStatus();
+    }
     notifyListeners();
     final batch = _db.batch()
       ..update(_home.collection('days').doc(day), {
         'events': FieldValue.arrayRemove([e.toMap()]),
-      })
-      ..update(_home, {'totals.${e.status.name}': FieldValue.increment(-1)});
+      });
+    if (wasCurrent) batch.update(_home, {'status': prev?.toMap() ?? FieldValue.delete()});
     await batch.commit().catchError((Object err) => debugPrint('deleteEvent failed: $err'));
   }
 
-  // ---------------- 달성 ----------------
+  /// 시작 시각 고치기 (같은 날 안에서, 앞뒤 기록 사이로만). 못 바꾸면 사람이 읽을 문구.
+  Future<String?> moveEvent(PetEvent e, DateTime newStart) async {
+    final all = _allEvents;
+    final idx = all.indexWhere((x) => x.at == e.at && x.by == e.by);
+    if (idx < 0) return '기록을 찾지 못했어요';
+    final prev = idx > 0 ? all[idx - 1].time : null;
+    final next = idx < all.length - 1 ? all[idx + 1].time : DateTime.now();
+    if (dayKey(newStart) != dayKey(e.time)) return '같은 날 안에서만 바꿀 수 있어요';
+    if (prev != null && !newStart.isAfter(prev)) return '앞 기록(${clockText(prev)})보다 뒤여야 해요';
+    if (!newStart.isBefore(next)) return '${idx == all.length - 1 ? '지금' : '다음 기록(${clockText(next)})'}보다 앞이어야 해요';
 
-  int countOn(String day, PetStatus? s) => eventsOn(day).where((e) => s == null || e.status == s).length;
-
-  int total(PetStatus? s) => s == null ? totals.values.fold(0, (a, b) => a + b) : (totals[s.name] ?? 0);
-
-  /// 오늘부터 거꾸로 하루 1번 이상 기록된 날이 이어진 일수. 오늘 기록이 없으면 어제부터 센다.
-  int streak(PetStatus? s) {
-    bool has(DateTime d) => countOn(dayKey(d), s) > 0;
-    var d = DateTime.now();
-    if (!has(d)) d = d.subtract(const Duration(days: 1));
-    var n = 0;
-    while (has(d)) {
-      n++;
-      d = DateTime(d.year, d.month, d.day - 1);
+    final moved = e.copyWith(at: newStart.millisecondsSinceEpoch);
+    final day = dayKey(e.time);
+    final isCurrent = idx == all.length - 1;
+    days = {
+      ...days,
+      day: [for (final x in eventsOn(day)) (x.at == e.at && x.by == e.by) ? moved : x]..sort((a, b) => a.at.compareTo(b.at)),
+    };
+    if (isCurrent) {
+      status = CurrentStatus(moved.status, moved.byName, moved.at, byAi: moved.byAi);
+      _pushNativeStatus();
     }
-    return n;
+    notifyListeners();
+    final ref = _home.collection('days').doc(day);
+    // arrayRemove와 arrayUnion은 한 번에 같은 필드에 못 써서 두 번 나눈다.
+    final batch = _db.batch()
+      ..update(ref, {'events': FieldValue.arrayRemove([e.toMap()])})
+      ..update(ref, {'events': FieldValue.arrayUnion([moved.toMap()])});
+    if (isCurrent) batch.update(_home, {'status': moved.toMap()});
+    await batch.commit().catchError((Object err) => debugPrint('moveEvent failed: $err'));
+    return null;
   }
 
-  int familyOn(String day) => eventsOn(day).map((e) => e.by).toSet().length;
+  CurrentStatus? _nativeSent;
 
-  /// 진행도 (현재값, 목표). daily·family는 오늘 기준.
-  (int, int) progress(AchievementDef a) => switch (a.type) {
-        AchievementType.daily => (countOn(today, a.status), a.goal),
-        AchievementType.total => (total(a.status), a.goal),
-        AchievementType.streak => (streak(a.status), a.goal),
-        AchievementType.family => (familyOn(today), a.goal),
-      };
-
-  List<String> earnedDays(String id) => badges[id] ?? const [];
-  bool earned(String id) => earnedDays(id).isNotEmpty;
-  int get earnedCount => achievementDefs.where((a) => earned(a.id)).length;
-
-  List<AchievementDef> _newlyEarned() => [
-        for (final a in achievementDefs)
-          if (progress(a).$1 >= a.goal && (a.repeatable ? !earnedDays(a.id).contains(today) : !earned(a.id))) a,
-      ];
+  /// 폰 위젯(안드로이드 홈 화면 위젯, iOS 잠금화면 Live Activity)에도 지금 상태를 보낸다.
+  void _pushNativeStatus() {
+    final s = status, sent = _nativeSent;
+    if (s == null && sent == null) return;
+    if (s != null && sent != null && s.status == sent.status && s.at == sent.at) return;
+    _nativeSent = s;
+    NativeBridge.setPetStatus(s == null ? null : (s.status.nowText, s.at, s.byName));
+  }
 
   static String _newId(int hexLen) {
     final r = Random.secure();
