@@ -9,6 +9,7 @@ import 'home/home_store.dart';
 import 'pairing/pair_info.dart';
 import 'pairing/pairing_store.dart';
 import 'rtc/rtc.dart';
+import 'ui/achievement_screen.dart';
 import 'ui/camera_screen.dart';
 import 'ui/common.dart';
 import 'ui/record_screen.dart';
@@ -31,6 +32,37 @@ Future<void> main() async {
 }
 
 final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+final _lightTheme = () {
+  final scheme = ColorScheme.fromSeed(
+    seedColor: const Color(0xFFD9A57B),
+    dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
+  ).copyWith(
+    // 진한 갈색 버튼 대신 연한 살구색.
+    primary: const Color(0xFFC9946A),
+    onPrimary: const Color(0xFFFFFFFF),
+    primaryContainer: const Color(0xFFF6E2D2),
+    onPrimaryContainer: const Color(0xFF5C3B24),
+    secondary: const Color(0xFFA8957F),
+    outline: const Color(0xFFC9BBAD),
+    outlineVariant: const Color(0xFFE6DCD2),
+    surface: const Color(0xFFFBF8F4),
+    surfaceContainerLowest: const Color(0xFFFFFFFF),
+    surfaceContainerLow: const Color(0xFFF7F2EC),
+    surfaceContainer: const Color(0xFFF3EDE6),
+    surfaceContainerHigh: const Color(0xFFEFE8E0),
+    surfaceContainerHighest: const Color(0xFFEAE2D9),
+  );
+  return ThemeData(
+    colorScheme: scheme,
+    scaffoldBackgroundColor: scheme.surface,
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: const Color(0xFFF6F1EB),
+      indicatorColor: scheme.primaryContainer,
+    ),
+    cardTheme: const CardThemeData(color: Color(0xFFFFFFFF), elevation: 0),
+  );
+}();
 
 bool _homeStarted = false;
 
@@ -84,10 +116,9 @@ class _CatCamAppState extends State<CatCamApp> {
         title: '냥캠',
         scaffoldMessengerKey: _messengerKey,
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFF4A259))),
-        darkTheme: ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFF4A259), brightness: Brightness.dark),
-        ),
+        // 폰이 다크 모드여도 밝은 화면으로. 채도 낮은 따뜻한 색 (크림 배경 + 살구색 포인트).
+        themeMode: ThemeMode.light,
+        theme: _lightTheme,
         home: ListenableBuilder(
           listenable: store,
           builder: (context, _) {
@@ -105,7 +136,7 @@ class _CatCamAppState extends State<CatCamApp> {
       );
 }
 
-/// 보는 폰: 아래 탭으로 홈(실시간 보기·가족)·기록(시간대별 상태)을 오간다.
+/// 보는 폰: 아래 탭으로 홈(실시간 보기·가족)·기록(시간대별 상태)·달성(메달)을 오간다.
 /// IndexedStack이라 다른 탭에 가 있어도 홈의 연결은 끊기지 않는다.
 class ViewerShell extends StatefulWidget {
   const ViewerShell({super.key, required this.onChangeRole});
@@ -126,6 +157,7 @@ class _ViewerShellState extends State<ViewerShell> {
           children: [
             ViewerScreen(onChangeRole: widget.onChangeRole),
             const RecordScreen(),
+            const AchievementScreen(),
           ],
         ),
         bottomNavigationBar: NavigationBar(
@@ -135,6 +167,8 @@ class _ViewerShellState extends State<ViewerShell> {
             NavigationDestination(icon: Icon(Icons.videocam_outlined), selectedIcon: Icon(Icons.videocam), label: '홈'),
             NavigationDestination(
                 icon: Icon(Icons.edit_calendar_outlined), selectedIcon: Icon(Icons.edit_calendar), label: '기록'),
+            NavigationDestination(
+                icon: Icon(Icons.military_tech_outlined), selectedIcon: Icon(Icons.military_tech), label: '달성'),
           ],
         ),
       );
