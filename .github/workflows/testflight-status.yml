@@ -27,11 +27,13 @@ jobs:
               r = requests.get(B + p, headers=H, params=q); r.raise_for_status(); return r.json()
           app = os.environ["APP_ID"]
           builds = get("/builds", **{"filter[app]": app, "sort": "-uploadedDate", "limit": 5})
+          names = {b["id"]: b["attributes"]["version"] for b in builds["data"]}
           for b in builds["data"]:
-              a = b["attributes"]; rel = b["relationships"]
+              a = b["attributes"]
               bd = get(f"/builds/{b['id']}/buildBetaDetail")["data"]["attributes"]
               pv = (get(f"/builds/{b['id']}/preReleaseVersion").get("data") or {}).get("attributes", {})
-              groups = get(f"/builds/{b['id']}/betaGroups")["data"]
+              try: groups = get(f"/builds/{b['id']}/betaGroups")["data"]
+              except Exception as e: groups = [{"attributes": {"name": f"? ({e.response.status_code})"}}]
               print(f"{pv.get('version')} ({a['version']}) uploaded={a['uploadedDate']} processing={a['processingState']} "
                     f"expired={a['expired']} encryption={a.get('usesNonExemptEncryption')} "
                     f"internal={bd.get('internalBuildState')} external={bd.get('externalBuildState')} "
@@ -39,5 +41,7 @@ jobs:
           print("--- beta groups")
           for g in get("/betaGroups", **{"filter[app]": app})["data"]:
               ga = g["attributes"]
-              print(f"{ga['name']} internal={ga['isInternalGroup']} hasAccessToAllBuilds={ga.get('hasAccessToAllBuilds')}")
+              ids = [x["id"] for x in get(f"/betaGroups/{g['id']}/relationships/builds", limit=50)["data"]]
+              print(f"{ga['name']} internal={ga['isInternalGroup']} hasAccessToAllBuilds={ga.get('hasAccessToAllBuilds')} "
+                    f"builds={[n for i, n in names.items() if i in ids]}")
           PY
