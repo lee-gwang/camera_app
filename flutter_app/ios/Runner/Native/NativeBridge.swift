@@ -22,11 +22,17 @@ enum NativeBridge {
         case "setPetStatus":
             let m = call.arguments as? [String: Any]
             let ms = (m?["since"] as? NSNumber)?.doubleValue ?? 0
+            if let kind = m?["kind"] as? String, !kind.isEmpty {
+                CatLiveActivityDemo.shared.setMode(kind)
+            }
             CatLiveActivityDemo.shared.setPet(
                 text: m?["text"] as? String,
                 since: Date(timeIntervalSince1970: ms / 1000),
                 by: m?["by"] as? String ?? ""
             )
+            result(nil)
+        case "setAnimMode":
+            CatLiveActivityDemo.shared.setMode(call.arguments as? String ?? "play")
             result(nil)
         case "liveActivityRunning":
             result(CatLiveActivityDemo.shared.running)

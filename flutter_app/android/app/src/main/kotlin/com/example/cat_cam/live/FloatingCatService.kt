@@ -29,6 +29,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.example.cat_cam.MainActivity
 import com.example.cat_cam.R
+import com.example.cat_cam.data.CatStatusStore
 import com.example.cat_cam.ui.CatSceneRenderer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +79,7 @@ class FloatingCatService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        CatStatusStore.load(applicationContext)
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, buildNotification(),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
@@ -213,12 +215,14 @@ private class FloatingCatView(
 
     override fun onDraw(canvas: Canvas) {
         val s = width / CatSceneRenderer.OVERLAY_WIDTH
+        val mode = CatSceneRenderer.modeOf(CatStatusStore.state.value.animMode)
         canvas.save()
         canvas.scale(s, s)
         CatSceneRenderer.drawCharacterOnly(
             canvas,
             paint,
             elapsedMs = SystemClock.elapsedRealtime() - startedAt,
+            mode = mode,
         )
         canvas.restore()
     }

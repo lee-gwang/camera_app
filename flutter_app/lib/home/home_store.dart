@@ -647,13 +647,13 @@ class HomeStore extends ChangeNotifier {
 
   CurrentStatus? _nativeSent;
 
-  /// 폰 위젯(안드로이드 홈 화면 위젯, iOS 잠금화면 Live Activity)에도 지금 상태를 보낸다.
+  /// 폰 위젯·떠다니는 치즈(안드로이드·아이폰)에도 지금 상태와 동작 종류를 보낸다.
   void _pushNativeStatus() {
     final s = status, sent = _nativeSent;
     if (s == null && sent == null) return;
     if (s != null && sent != null && s.status == sent.status && s.at == sent.at) return;
     _nativeSent = s;
-    NativeBridge.setPetStatus(s == null ? null : (s.status.nowText, s.at, s.byName));
+    NativeBridge.setPetStatus(s == null ? null : (s.status.nowText, s.at, s.byName, s.status.name));
   }
 
   static String _newId(int hexLen) {

@@ -7,6 +7,7 @@ import androidx.core.content.edit
 import androidx.glance.appwidget.updateAll
 import com.example.cat_cam.live.CatLiveTickerService
 import com.example.cat_cam.live.CatLiveUpdateNotifier
+import com.example.cat_cam.ui.CatSceneRenderer
 import com.example.cat_cam.widget.CatCamWidget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +32,8 @@ data class CatStatus(
     val petSinceMillis: Long = 0L,
     /** 그 상태를 시작한 사람 별명. */
     val petBy: String = "",
+    /** 치즈 애니메이션 동작 모드 (play / sleep / walk / hospital). */
+    val animMode: String = "play",
 )
 
 /**
@@ -52,6 +55,7 @@ object CatStatusStore {
     private const val KEY_PET_TEXT = "pet_text"
     private const val KEY_PET_SINCE = "pet_since"
     private const val KEY_PET_BY = "pet_by"
+    private const val KEY_ANIM_MODE = "anim_mode"
     private const val SNAPSHOT_FILE = "latest_snapshot.jpg"
 
     private val _state = MutableStateFlow(CatStatus())
@@ -71,6 +75,7 @@ object CatStatusStore {
             petText = p.getString(KEY_PET_TEXT, "") ?: "",
             petSinceMillis = p.getLong(KEY_PET_SINCE, 0L),
             petBy = p.getString(KEY_PET_BY, "") ?: "",
+            animMode = p.getString(KEY_ANIM_MODE, "play") ?: "play",
         )
         _state.value = status
         return status
@@ -126,12 +131,35 @@ object CatStatusStore {
         refreshSurfaces(app, next)
     }
 
-    /** 반려동물 지금 상태 (Flutter 기록 탭 → 위젯). text가 비면 지운다. */
-    suspend fun setPetStatus(context: Context, text: String, sinceMillis: Long, by: String) {
+    /** 반려동물 지금 상태 (Flutter 기록 탭 → 위젯·떠다니는 치즈). text가 비면 지운다. */
+    suspend fun setPetStatus(context: Context, text: String, sinceMillis: Long, by: String, kind: String = "") {
         val app = context.applicationContext
-        val next = load(app).copy(petText = text, petSinceMillis = sinceMillis, petBy = by)
+        val prev = load(app)
+        val nextMode = when {
+            kind.isNotBlank() -> CatSceneRenderer.modeOf(kind).key
+            text.isNotBlank() -> CatSceneRenderer.modeOf(text).key
+            else -> prev.animMode
+        }
+        val next = prev.copy(petText = text, petSinceMillis = sinceMillis, petBy = by, animMode = nextMode)
         save(app, next)
         CatCamWidget().updateAll(app)
+    }
+
+    /** 설정 탭에서 치즈 동작 모드(놀기/잠자기/산책/병원)를 직접 바꾼다. */
+    suspend fun setAnimMode(context: Context, mode: String) {
+        val app = context.applicationContext
+        val prev = load(app)
+        val normalized = CatSceneRenderer.modeOf(mode)
+        var ver = prev.snapshotVersion
+        if (prev.detected) {
+            val frame = CatSceneRenderer.renderCatFrame(0L, prev.confidence.coerceAtLeast(95), prev.cameraName, normalized)
+            snapshotFile(app).outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            ver = System.currentTimeMillis()
+        }
+        val next = prev.copy(animMode = normalized.key, snapshotVersion = ver)
+        save(app, next)
+        CatCamWidget().updateAll(app)
+        CatLiveUpdateNotifier.update(app, next)
     }
 
     suspend fun setLiveUpdateEnabled(context: Context, enabled: Boolean) {
@@ -154,6 +182,7 @@ object CatStatusStore {
             putString(KEY_PET_TEXT, s.petText)
             putLong(KEY_PET_SINCE, s.petSinceMillis)
             putString(KEY_PET_BY, s.petBy)
+            putString(KEY_ANIM_MODE, s.animMode)
         }
         _state.value = s
     }

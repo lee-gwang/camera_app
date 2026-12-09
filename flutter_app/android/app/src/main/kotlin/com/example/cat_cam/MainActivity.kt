@@ -11,9 +11,9 @@ import androidx.core.content.edit
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
 import com.example.cat_cam.data.CatStatusStore
-import com.example.cat_cam.data.FakeSnapshot
 import com.example.cat_cam.live.CatLiveUpdateNotifier
 import com.example.cat_cam.live.FloatingCatService
+import com.example.cat_cam.ui.CatSceneRenderer
 import com.example.cat_cam.widget.CatCamWidgetReceiver
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -40,8 +40,12 @@ class MainActivity : FlutterActivity() {
                 "status" -> result.success(statusMap(context))
                 "reportDetection" -> lifecycleScope.launch {
                     val detected = call.arguments as? Boolean ?: false
+                    val cur = CatStatusStore.load(context)
+                    val snap = if (detected) {
+                        CatSceneRenderer.renderCatFrame(0L, 96, cur.cameraName, CatSceneRenderer.modeOf(cur.animMode))
+                    } else null
                     CatStatusStore.reportDetection(
-                        context, detected = detected, snapshot = if (detected) FakeSnapshot.create() else null,
+                        context, detected = detected, snapshot = snap,
                     )
                     result.success(null)
                 }
@@ -52,7 +56,12 @@ class MainActivity : FlutterActivity() {
                         text = m?.get("text") as? String ?: "",
                         sinceMillis = (m?.get("since") as? Number)?.toLong() ?: 0L,
                         by = m?.get("by") as? String ?: "",
+                        kind = m?.get("kind") as? String ?: "",
                     )
+                    result.success(null)
+                }
+                "setAnimMode" -> lifecycleScope.launch {
+                    CatStatusStore.setAnimMode(context, call.arguments as? String ?: "play")
                     result.success(null)
                 }
                 "setLiveUpdateEnabled" -> lifecycleScope.launch {
@@ -122,6 +131,7 @@ class MainActivity : FlutterActivity() {
             "liveUpdateEnabled" to s.liveUpdateEnabled,
             "snapshotPath" to if (file.exists()) file.absolutePath else null,
             "snapshotVersion" to s.snapshotVersion,
+            "animMode" to s.animMode,
         )
     }
 

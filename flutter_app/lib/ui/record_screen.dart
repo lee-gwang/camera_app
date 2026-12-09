@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../home/home_models.dart';
 import '../home/home_store.dart';
+import 'cat_scene.dart';
 import 'toss_design.dart';
 
 /// 기록 탭: 참고 화면(Toss / Flex 근무 기록) 레이아웃과 색감 그대로,
@@ -462,6 +463,7 @@ class _StatusBannerState extends State<StatusBanner> {
         listenable: HomeStore.instance,
         builder: (context, _) {
           final s = HomeStore.instance.status;
+          final animMode = s == null ? CatAnimMode.sleep : CatAnimMode.fromKey(s.status.name);
           return Material(
             color: TossColors.white,
             borderRadius: BorderRadius.circular(22),
@@ -469,18 +471,18 @@ class _StatusBannerState extends State<StatusBanner> {
             child: InkWell(
               onTap: widget.onTap,
               child: Padding(
-                padding: const EdgeInsets.all(18),
+                padding: const EdgeInsets.all(16),
                 child: Row(
                   children: [
                     Container(
-                      width: 52,
-                      height: 52,
+                      width: 78,
+                      height: 54,
                       decoration: BoxDecoration(
-                        color: s == null ? TossColors.tileGray : TossColors.blueSoft,
-                        borderRadius: BorderRadius.circular(17),
+                        color: s == null ? TossColors.tileGray : TossColors.blueTile,
+                        borderRadius: BorderRadius.circular(16),
                       ),
-                      alignment: Alignment.center,
-                      child: TossGraphic(s?.status.graphic ?? TossGraphicKind.statusSleep, size: 34),
+                      padding: const EdgeInsets.all(4),
+                      child: AnimatedCatScene(mode: animMode, characterOnly: true),
                     ),
                     const SizedBox(width: 14),
                     Expanded(

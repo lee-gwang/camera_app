@@ -68,6 +68,12 @@ final class CatLiveActivityDemo {
         push()
     }
 
+    func setMode(_ mode: String) {
+        napping = (mode == "sleep")
+        since = Date()
+        if running { push() }
+    }
+
     /// 반려동물 지금 상태가 바뀌면 Live Activity 문구를 바꾼다. nil이면 감지 문구로 돌아간다.
     func setPet(text: String?, since: Date, by: String) {
         if let text, !text.isEmpty { pet = (text, since, by) } else { pet = nil }

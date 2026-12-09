@@ -71,6 +71,7 @@ class CatLiveTickerService : Service() {
                         elapsedMs = elapsed,
                         confidence = current.confidence,
                         cameraLabel = current.cameraName,
+                        mode = CatSceneRenderer.modeOf(current.animMode),
                     )
                     CatStatusStore.snapshotFile(applicationContext).outputStream().use {
                         frame.compress(Bitmap.CompressFormat.JPEG, 85, it)

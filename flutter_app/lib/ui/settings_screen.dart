@@ -34,6 +34,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   CatStatus _androidStatus = const CatStatus();
   bool _canPromote = true;
   bool _floating = false;
+  CatAnimMode _animMode = CatAnimMode.play;
 
   // 아이폰 네이티브 상태
   bool _iosLiveRunning = false;
@@ -73,6 +74,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         _androidStatus = s;
         _canPromote = p;
         _floating = f;
+        _animMode = CatAnimMode.fromKey(s.animMode);
       });
     } else {
       final r = await NativeBridge.liveActivityRunning();
@@ -83,6 +85,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
         _iosPipActive = a;
       });
     }
+  }
+
+  Future<void> _selectAnimMode(CatAnimMode mode) async {
+    setState(() => _animMode = mode);
+    await NativeBridge.setAnimMode(mode.key);
+    if (Platform.isAndroid) _refreshNative();
   }
 
   Future<void> _editMyName() async {
@@ -243,6 +251,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       }
                     },
                   ),
+                  _AnimModeSelectorCard(current: _animMode, onSelect: _selectAnimMode),
                   _SettingSwitchRow(
                     graphic: TossGraphicKind.liveActivity,
                     title: '잠금화면 실시간 알림',
@@ -619,7 +628,11 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                       child: ColoredBox(
                         color: TossColors.tileGray,
                         child: s.detected
-                            ? AnimatedCatScene(confidence: s.confidence, cameraLabel: s.cameraName)
+                            ? AnimatedCatScene(
+                                confidence: s.confidence,
+                                cameraLabel: s.cameraName,
+                                mode: _animMode,
+                              )
                             : snapshot != null && File(snapshot).existsSync()
                                 ? Image.file(
                                     File(snapshot),
@@ -825,6 +838,97 @@ class _SectionHeader extends StatelessWidget {
             fontWeight: FontWeight.w700,
             color: TossColors.ink500,
             letterSpacing: -0.2,
+          ),
+        ),
+      );
+}
+
+/// 떠다니는 치즈 아래에서 네 가지 동작(놀고 있음·자는 중·산책 중·병원)을 바로 고르고 미리 볼 수 있는 카드.
+class _AnimModeSelectorCard extends StatelessWidget {
+  const _AnimModeSelectorCard({required this.current, required this.onSelect});
+
+  final CatAnimMode current;
+  final ValueChanged<CatAnimMode> onSelect;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(22, 4, 22, 10),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: TossColors.tileGray,
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 96,
+                    height: 62,
+                    decoration: BoxDecoration(
+                      color: TossColors.white,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    padding: const EdgeInsets.all(4),
+                    child: AnimatedCatScene(mode: current, characterOnly: true),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '치즈 동작 · ${current.label}',
+                          style: const TextStyle(
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w700,
+                            color: TossColors.ink900,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        const Text(
+                          '기록 탭 상태에 맞춰 자동 변경되며, 아래에서 직접 바꿔 볼 수도 있어요',
+                          style: TextStyle(fontSize: 12, color: TossColors.ink500, height: 1.35),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (final (i, m) in CatAnimMode.values.indexed) ...[
+                    if (i > 0) const SizedBox(width: 6),
+                    Expanded(
+                      child: Material(
+                        color: current == m ? TossColors.blue : TossColors.white,
+                        borderRadius: BorderRadius.circular(11),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          onTap: () => onSelect(m),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 9),
+                            child: Text(
+                              m.label,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w700,
+                                color: current == m ? TossColors.white : TossColors.ink700,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
           ),
         ),
       );
