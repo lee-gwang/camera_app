@@ -1,0 +1,45 @@
+# 수동 실행: App Store Connect API로 최근 빌드의 처리·TestFlight 상태를 출력한다 (읽기 전용).
+name: TestFlight status
+
+on:
+  workflow_dispatch:
+
+jobs:
+  status:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Query App Store Connect
+        env:
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          P8: ${{ secrets.ASC_KEY_P8 }}
+          APP_ID: "6843597053"
+        run: |
+          pip install -q pyjwt cryptography requests
+          python3 - <<'PY'
+          import os, time, jwt, requests
+          now = int(time.time())
+          tok = jwt.encode({"iss": os.environ["ISSUER"], "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
+                           os.environ["P8"], algorithm="ES256", headers={"kid": os.environ["KEY_ID"]})
+          H = {"Authorization": f"Bearer {tok}"}
+          B = "https://api.appstoreconnect.apple.com/v1"
+          def get(p, **q):
+              r = requests.get(B + p, headers=H, params=q); r.raise_for_status(); return r.json()
+          app = os.environ["APP_ID"]
+          builds = get("/builds", **{"filter[app]": app, "sort": "-uploadedDate", "limit": 5,
+                                     "include": "buildBetaDetail,preReleaseVersion"})
+          inc = {(i["type"], i["id"]): i["attributes"] for i in builds.get("included", [])}
+          for b in builds["data"]:
+              a = b["attributes"]; rel = b["relationships"]
+              bd = inc.get(("buildBetaDetails", rel["buildBetaDetail"]["data"]["id"]), {})
+              pv = inc.get(("preReleaseVersions", rel["preReleaseVersion"]["data"]["id"]), {})
+              groups = get(f"/builds/{b['id']}/betaGroups")["data"]
+              print(f"{pv.get('version')} ({a['version']}) uploaded={a['uploadedDate']} processing={a['processingState']} "
+                    f"expired={a['expired']} encryption={a.get('usesNonExemptEncryption')} "
+                    f"internal={bd.get('internalBuildState')} external={bd.get('externalBuildState')} "
+                    f"groups={[g['attributes']['name'] for g in groups]}")
+          print("--- beta groups")
+          for g in get("/betaGroups", **{"filter[app]": app})["data"]:
+              ga = g["attributes"]
+              print(f"{ga['name']} internal={ga['isInternalGroup']} hasAccessToAllBuilds={ga.get('hasAccessToAllBuilds')}")
+          PY
