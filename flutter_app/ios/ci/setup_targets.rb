@@ -1,5 +1,6 @@
 # CI(macOS)에서 Runner.xcodeproj에 Flutter 템플릿이 모르는 것들을 붙인다. Mac이 없어서 Xcode로 직접 못 넣기 때문.
 #   1) Runner/Native/*.swift, Shared/*.swift → Runner 타깃 소스
+#   1-1) Runner.entitlements (Associated Domains: 카톡 초대 링크)
 #   2) CatCamWidgets 위젯 확장(Live Activity) 타깃을 만들고 앱 안(PlugIns/)에 넣기
 # 여러 번 돌려도 같은 결과가 되도록 이미 있으면 건너뛴다.
 # 사용: ruby ci/setup_targets.rb   (flutter_app/ios 에서)
@@ -35,6 +36,10 @@ native_refs = swift_files('Runner/Native').map { |f| ensure_file(native_group, f
 shared_group = ensure_group(project.main_group, 'Shared')
 shared_refs = swift_files('Shared').map { |f| ensure_file(shared_group, f) }
 add_sources(runner, native_refs + shared_refs)
+
+# 1-1) Runner 권한(entitlements): 카톡 초대 링크용 Associated Domains (Runner/Runner.entitlements)
+ensure_file(runner_group, 'Runner.entitlements')
+runner.build_configurations.each { |c| c.build_settings['CODE_SIGN_ENTITLEMENTS'] = 'Runner/Runner.entitlements' }
 
 # 2) 위젯 확장
 ext = project.targets.find { |t| t.name == 'CatCamWidgets' }

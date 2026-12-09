@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>냥캠 가족 초대</title>
+<meta property="og:title" content="냥캠 가족 초대">
+<meta property="og:description" content="눌러서 냥캠 앱에서 가족으로 들어오세요 (10분 동안만 쓸 수 있어요)">
+<style>
+  body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+         background: #FBF8F4; color: #3A2E25; display: flex; min-height: 100vh; align-items: center; justify-content: center; }
+  main { max-width: 360px; padding: 32px 24px; text-align: center; }
+  h1 { font-size: 24px; margin: 8px 0 12px; }
+  p { color: #7A6B5F; line-height: 1.6; margin: 0 0 24px; }
+  a.btn { display: block; padding: 16px; border-radius: 16px; background: #C9946A; color: #fff;
+          font-weight: 700; font-size: 17px; text-decoration: none; }
+  small { display: block; margin-top: 20px; color: #A8957F; line-height: 1.6; }
+</style>
+</head>
+<body>
+<main>
+  <div style="font-size:48px">🐱</div>
+  <h1>냥캠 가족 초대</h1>
+  <p>아래 버튼을 누르면 냥캠 앱이 열려요.<br>주인이 수락하면 가족으로 들어가요.</p>
+  <a class="btn" id="open" href="#">냥캠 앱에서 열기</a>
+  <small>앱이 안 열리면 냥캠 앱을 먼저 설치한 뒤 이 링크를 다시 눌러 주세요.<br>초대 링크는 10분 동안만 쓸 수 있어요.</small>
+</main>
+<script>
+  // 카카오톡 같은 앱 안 브라우저는 https 링크로 앱을 바로 못 여는 경우가 있어서, 앱 전용 주소로 한 번 더 연다.
+  var q = location.search.replace(/^\?/, '');
+  if (q) q += '&link=1'; // 링크로 들어온 것 → 앱에서 주인 수락을 거친다
+  var ua = navigator.userAgent;
+  var url = /Android/i.test(ua)
+    ? 'intent://join?' + q + '#Intent;scheme=catcam;package=com.example.cat_cam;end'
+    : 'catcam://join?' + q;
+  document.getElementById('open').href = url;
+  if (q) setTimeout(function () { location.href = url; }, 300);
+</script>
+</body>
+</html>

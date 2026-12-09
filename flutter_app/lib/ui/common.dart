@@ -95,6 +95,10 @@ Future<String?> handleScannedLink(String raw) async {
   if (invite != null) {
     if (!home.isOwner && home.ready) return '이미 다른 가족이에요. 가족 나가기를 한 뒤 다시 찍어 주세요.';
     if (home.isOwner && home.members.length > 1) return '내 가족이 있어서 다른 가족에 들어갈 수 없어요.';
+    if (invite.$3) {
+      // 카톡 링크: 바로 들어가지 않고 주인에게 요청 → 주인이 수락하면 자동으로 들어간다.
+      return await home.requestJoin(invite.$1, invite.$2) ?? '주인에게 들어가기 요청을 보냈어요. 주인이 수락하면 바로 들어가요.';
+    }
     return home.join(invite.$1, invite.$2);
   }
   final info = PairInfo.parse(raw);

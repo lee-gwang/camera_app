@@ -66,7 +66,8 @@ service cloud.firestore {
     // 집(가족 묶음). 문서 ID는 32자리 무작위 hex. 구성원(members)만 읽을 수 있다.
     // - 주인(owner): 카메라·가족 내보내기 등 무엇이든 (owner는 못 바꾸고, 사람을 직접 추가할 수는 없음)
     // - 가족: 지금 상태·누적·달성·내 별명만 바꿀 수 있고, 스스로 나갈 수 있다
-    // - 새 가족: 유효한 초대 코드(invites/{code}, 10분)가 있을 때만 자기 자신을 추가 (최대 3명)
+    // - 새 가족(QR): 유효한 초대 코드(invites/{code}, 10분)가 있을 때만 자기 자신을 추가 (최대 3명)
+    // - 새 가족(카톡 링크): 링크 초대 코드로 들어가기 요청(requests/{uid})만 남기고, 주인이 수락하면 주인이 추가
     match /homes/{home} {
       function signedIn() {
         return request.auth != null;
@@ -94,7 +95,7 @@ service cloud.firestore {
 
       function validHome() {
         let d = request.resource.data;
-        return d.keys().hasOnly(['owner', 'members', 'names', 'cameras', 'status', 'totals', 'badges', 'joinCode', 'createdAt'])
+        return d.keys().hasOnly(['owner', 'members', 'names', 'cameras', 'status', 'totals', 'badges', 'joinCode', 'createdAt', 'approved'])
           && d.owner is string
           && d.members is list && d.members.size() >= 1 && d.members.size() <= 3
           && d.owner in d.members
@@ -108,6 +109,17 @@ service cloud.firestore {
       function ownerUpdate() {
         return isOwner()
           && request.resource.data.members.toSet().difference(resource.data.members.toSet()).size() == 0;
+      }
+
+      // 주인이 링크 요청을 수락: approved에 그 사람 uid를 적고 members에 한 명만 추가. 대기 중인 요청이 있어야 한다.
+      function approvedJoin() {
+        let who = request.resource.data.approved;
+        let req = /databases/$(database)/documents/homes/$(home)/requests/$(who);
+        return isOwner()
+          && who is string
+          && changed().hasOnly(['members', 'names', 'approved'])
+          && request.resource.data.members.toSet() == resource.data.members.toSet().union([who].toSet())
+          && exists(req) && get(req).data.state == 'wait';
       }
 
       function memberUpdate() {
@@ -130,7 +142,8 @@ service cloud.firestore {
           && request.resource.data.members.toSet() == resource.data.members.toSet().union([request.auth.uid].toSet())
           && onlyMyName()
           && code is string && code.matches('^[0-9a-f]{24}$')
-          && exists(inv) && get(inv).data.expiresAt > request.time;
+          && exists(inv) && get(inv).data.expiresAt > request.time
+          && get(inv).data.get('kind', 'qr') == 'qr';
       }
 
       allow get: if isHomeId() && wasMember();
@@ -140,18 +153,57 @@ service cloud.firestore {
         && validHome();
       allow update: if isHomeId() && validHome()
         && request.resource.data.owner == resource.data.owner
-        && (ownerUpdate() || memberUpdate() || leaving() || joining());
+        && (ownerUpdate() || approvedJoin() || memberUpdate() || leaving() || joining());
       allow list, delete: if false;
 
-      // 가족 초대 코드: 주인만 만들고, 아무도 읽지 못한다 (규칙의 joining()만 확인).
+      // 가족 초대 코드: 주인만 만들고, 아무도 읽지 못한다 (규칙의 joining()·요청 규칙만 확인).
+      // kind: 'qr'(기본, 찍으면 바로 가족) 또는 'link'(카톡 링크, 주인 수락 필요). 주인은 다 쓴 코드를 지운다.
       match /invites/{code} {
         allow create: if request.auth != null
           && code.matches('^[0-9a-f]{24}$')
           && get(/databases/$(database)/documents/homes/$(home)).data.owner == request.auth.uid
-          && request.resource.data.keys().hasOnly(['expiresAt', 'by'])
+          && request.resource.data.keys().hasOnly(['expiresAt', 'by', 'kind'])
+          && request.resource.data.get('kind', 'qr') in ['qr', 'link']
           && request.resource.data.expiresAt is timestamp
           && request.resource.data.expiresAt < request.time + duration.value(15, 'm');
-        allow read, update, delete: if false;
+        allow delete: if request.auth != null
+          && get(/databases/$(database)/documents/homes/$(home)).data.owner == request.auth.uid;
+        allow read, update: if false;
+      }
+
+      // 카톡 링크로 들어가기 요청: 문서 ID = 요청한 사람 uid. state: wait(대기) → ok(수락) / no(거절).
+      // 요청한 사람: 유효한 링크 초대 코드로 wait 요청을 만들거나 다시 보낸다. 자기 요청만 읽는다.
+      // 주인: 요청을 읽고(목록), state만 ok/no로 바꾸고, 지운다.
+      match /requests/{who} {
+        function homeDoc() {
+          return get(/databases/$(database)/documents/homes/$(home)).data;
+        }
+
+        function ownerOfHome() {
+          return request.auth != null && homeDoc().owner == request.auth.uid;
+        }
+
+        function validRequest() {
+          let d = request.resource.data;
+          let inv = /databases/$(database)/documents/homes/$(home)/invites/$(d.code);
+          return request.auth != null && request.auth.uid == who
+            && !(who in homeDoc().members)
+            && d.keys().hasOnly(['name', 'code', 'at', 'state'])
+            && d.state == 'wait'
+            && d.name is string && d.name.size() <= 40
+            && d.at is int
+            && d.code is string && d.code.matches('^[0-9a-f]{24}$')
+            && exists(inv) && get(inv).data.expiresAt > request.time
+            && get(inv).data.get('kind', 'qr') == 'link';
+        }
+
+        allow get: if request.auth != null && (request.auth.uid == who || ownerOfHome());
+        allow list, delete: if ownerOfHome();
+        allow create: if validRequest();
+        allow update: if validRequest()
+          || (ownerOfHome()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['state'])
+            && request.resource.data.state in ['ok', 'no']);
       }
 
       // 날짜별 기록: 구성원만 읽고 쓴다.

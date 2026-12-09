@@ -1,0 +1,16 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "3UFPCB7MBV.com.leegwang.catcam"
+        ],
+        "components": [
+          {
+            "/": "/join*"
+          }
+        ]
+      }
+    ]
+  }
+}

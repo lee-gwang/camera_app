@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 카톡 등으로 받은 가족 초대 링크(https://catcam-f6d62.web.app/join?...)를 누르면 앱이 바로 열린다.
+	     확인 파일: hosting/.well-known/apple-app-site-association -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:catcam-f6d62.web.app</string>
+	</array>
+</dict>
+</plist>

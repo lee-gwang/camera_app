@@ -54,6 +54,14 @@
                 <data android:scheme="catcam" android:host="pair" />
                 <data android:scheme="catcam" android:host="join" />
             </intent-filter>
+            <!-- 카톡 등으로 받은 가족 초대 링크(https://catcam-f6d62.web.app/join?...)를 누르면 앱이 바로 열린다.
+                 확인 파일: hosting/.well-known/assetlinks.json (서명 키 지문) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="catcam-f6d62.web.app" android:pathPrefix="/join" />
+            </intent-filter>
         </activity>
 
         <!-- 홈 화면·잠금화면 위젯 (Jetpack Glance) -->

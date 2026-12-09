@@ -20,7 +20,8 @@ import 'home_models.dart';
 /// Firestore (규칙: firestore.rules)
 /// - `homes/{homeId}`: owner, members[uid], names{uid: 별명}, cameras[연동 QR 문자열],
 ///   status{k,by,n,at,src?} (지금 상태와 시작 시각), totals{상태: 누적}, badges{달성ID: {first, days[]}}, joinCode
-/// - `homes/{homeId}/invites/{code}`: expiresAt — 초대 QR (10분 유효)
+/// - `homes/{homeId}/invites/{code}`: expiresAt, kind(qr|link) — 초대 QR·카톡 링크 (10분 유효)
+/// - `homes/{homeId}/requests/{uid}`: name, code, at, state(wait|ok|no) — 카톡 링크로 들어가기 요청 (주인이 수락)
 /// - `homes/{homeId}/days/{yyyy-MM-dd}`: events[{k,by,n,at,src?}] — 상태가 바뀐 순간들. 한 기록부터 다음 기록까지가 그 상태였던 구간.
 ///
 /// 사람 구분은 Firebase 익명 로그인 uid (앱을 지우면 새 사람이 된다 — 나중에 계정 로그인으로 바꿀 예정).
@@ -36,6 +37,10 @@ class HomeStore extends ChangeNotifier {
   static const historyDays = 40;
 
   static const _kHomeId = 'home_id';
+  static const _kPendingHome = 'pending_home';
+
+  /// 카톡 링크 초대 주소 (Firebase Hosting, hosting/join/index.html). 앱이 깔려 있으면 앱이 바로 열린다.
+  static const inviteHost = 'catcam-f6d62.web.app';
 
   final _pairing = PairingStore.instance;
   final _db = FirebaseFirestore.instance;
@@ -43,6 +48,14 @@ class HomeStore extends ChangeNotifier {
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _homeSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _daysSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _reqSub;
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _pendingSub;
+
+  /// 주인: 카톡 링크로 들어오겠다고 기다리는 사람들.
+  List<JoinRequest> requests = const [];
+
+  /// 가족: 내가 링크로 들어가기 요청을 보내고 주인 수락을 기다리는 집.
+  String? pendingHome;
 
   String? homeId;
   String? uid;
@@ -80,6 +93,8 @@ class HomeStore extends ChangeNotifier {
     homeId = _p!.getString(_kHomeId);
     if (homeId == null) await _createOwnHome();
     _listen();
+    final pending = _p!.getString(_kPendingHome);
+    if (pending != null) _watchPending(pending);
     _pairing.removeListener(_onPairingChanged);
     _pairing.addListener(_onPairingChanged);
   }
@@ -103,6 +118,9 @@ class HomeStore extends ChangeNotifier {
   void _listen() {
     _homeSub?.cancel();
     _daysSub?.cancel();
+    _reqSub?.cancel();
+    _reqSub = null;
+    requests = const [];
     _homeSub = _home.snapshots().listen(_onHome, onError: _onHomeError);
     final from = dayKey(DateTime.now().subtract(const Duration(days: historyDays)));
     _daysSub = _home
@@ -139,6 +157,11 @@ class HomeStore extends ChangeNotifier {
     if (isOwner) {
       // 주인: 이 폰의 카메라 목록이 기준. 집 문서와 다르면 올린다.
       _pushCameras();
+      _reqSub ??= _home
+          .collection('requests')
+          .where('state', isEqualTo: 'wait')
+          .snapshots()
+          .listen(_onRequests, onError: (Object e) => debugPrint('HomeStore requests listen failed: $e'));
     } else {
       // 가족: 집 카메라를 그대로 받아 온다 (카메라 폰이 바뀌어도 자동 반영).
       _pairing.replaceCameras([for (final u in cams) ?PairInfo.parse(u)]);
@@ -217,23 +240,143 @@ class HomeStore extends ChangeNotifier {
 
   // ---------------- 가족 ----------------
 
-  /// 주인: 초대 QR에 넣을 링크. 10분 동안만 쓸 수 있다.
-  Future<String> createInvite() async {
+  /// 주인: 초대 링크를 만든다. 10분 동안만 쓸 수 있다.
+  /// [link] false: QR에 넣는 catcam://join 링크 (찍으면 바로 가족).
+  /// [link] true: 카톡으로 보내는 https 링크 (누르면 들어가기 요청 → 주인이 수락해야 들어온다).
+  Future<String> createInvite({bool link = false}) async {
     final code = _newId(24);
     await _home.collection('invites').doc(code).set({
       'expiresAt': Timestamp.fromDate(DateTime.now().add(inviteValid)),
       'by': uid,
+      'kind': link ? 'link' : 'qr',
     });
-    return Uri(scheme: 'catcam', host: 'join', queryParameters: {'home': homeId, 'code': code}).toString();
+    final q = {'home': homeId, 'code': code};
+    return link
+        ? Uri(scheme: 'https', host: inviteHost, path: '/join', queryParameters: q).toString()
+        : Uri(scheme: 'catcam', host: 'join', queryParameters: q).toString();
   }
 
-  /// 초대 링크인지 (catcam://join?home=..&code=..). 맞으면 (homeId, code).
-  static (String, String)? parseInvite(String? text) {
+  /// 초대 링크인지. QR(catcam://join?home=..&code=..)이면 (homeId, code, false),
+  /// 카톡 링크(https://[inviteHost]/join?...)면 (homeId, code, true).
+  static (String, String, bool)? parseInvite(String? text) {
     final uri = Uri.tryParse(text?.trim() ?? '');
-    if (uri == null || uri.scheme != 'catcam' || uri.host != 'join') return null;
+    if (uri == null) return null;
+    final bool viaLink;
+    if (uri.scheme == 'catcam' && uri.host == 'join') {
+      // 웹 초대 페이지가 앱을 다시 열 때도 catcam://join으로 온다 → 그 경우는 link=1이 붙어 있다.
+      viaLink = uri.queryParameters['link'] == '1';
+    } else if (uri.scheme == 'https' && uri.host == inviteHost && uri.path.startsWith('/join')) {
+      viaLink = true;
+    } else {
+      return null;
+    }
     final h = uri.queryParameters['home'] ?? '', c = uri.queryParameters['code'] ?? '';
     if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(h) || !RegExp(r'^[0-9a-f]{24}$').hasMatch(c)) return null;
-    return (h, c);
+    return (h, c, viaLink);
+  }
+
+  // ---- 카톡 링크: 들어가기 요청 → 주인 수락 ----
+
+  void _onRequests(QuerySnapshot<Map<String, dynamic>> q) {
+    requests = [
+      for (final d in q.docs)
+        JoinRequest(d.id, (d.data()['name'] as String?) ?? PairingStore.defaultViewerName,
+            (d.data()['code'] as String?) ?? '', (d.data()['at'] as int?) ?? 0),
+    ]..sort((a, b) => a.at.compareTo(b.at));
+    notifyListeners();
+  }
+
+  /// 가족(링크를 누른 사람): 주인에게 들어가기 요청을 보낸다. 실패하면 사람이 읽을 문구.
+  Future<String?> requestJoin(String targetHome, String code) async {
+    if (!available || uid == null) return '인터넷에 연결된 뒤 다시 해 주세요';
+    if (targetHome == homeId) return '이미 이 가족이에요';
+    try {
+      await _db.collection('homes').doc(targetHome).collection('requests').doc(uid).set({
+        'name': _pairing.myName,
+        'code': code,
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'state': 'wait',
+      });
+    } on FirebaseException catch (e) {
+      debugPrint('requestJoin failed: $e');
+      return e.code == 'permission-denied'
+          ? '초대 링크가 만료됐거나 이미 쓰였어요. 주인에게 새 링크를 받아 주세요.'
+          : '요청을 못 보냈어요 (${e.code})';
+    }
+    await _p?.setString(_kPendingHome, targetHome);
+    _watchPending(targetHome);
+    return null;
+  }
+
+  /// 내 요청 상태를 지켜보다가 주인이 수락하면 그 집으로 옮긴다.
+  void _watchPending(String targetHome) {
+    _pendingSub?.cancel();
+    pendingHome = targetHome;
+    notifyListeners();
+    _pendingSub = _db.collection('homes').doc(targetHome).collection('requests').doc(uid).snapshots().listen(
+      (snap) async {
+        final state = snap.data()?['state'];
+        if (state == 'ok') {
+          await _clearPending();
+          await _moveTo(targetHome);
+        } else if (state == 'no' || !snap.exists) {
+          await _clearPending();
+          joinNotice = state == 'no' ? '주인이 들어가기 요청을 거절했어요' : null;
+          notifyListeners();
+        }
+      },
+      onError: (Object e) async {
+        // 주인이 요청을 지웠으면 읽을 수 없다 → 기다리기 끝.
+        debugPrint('pending request listen failed: $e');
+        await _clearPending();
+        notifyListeners();
+      },
+    );
+  }
+
+  /// 요청 결과를 알려 줄 한 줄 (가족 카드에 잠깐 보인다).
+  String? joinNotice;
+
+  Future<void> _clearPending() async {
+    _pendingSub?.cancel();
+    _pendingSub = null;
+    pendingHome = null;
+    await _p?.remove(_kPendingHome);
+  }
+
+  /// 가족: 보낸 요청 취소 (주인 화면에서는 남아 있다가 만료 후 수락이 안 된다).
+  Future<void> cancelRequest() async {
+    await _clearPending();
+    notifyListeners();
+  }
+
+  /// 주인: 요청 수락 → 가족으로 추가하고, 쓴 링크 코드는 지운다 (한 번만 쓸 수 있게).
+  Future<String?> approve(JoinRequest r) async {
+    if (!isOwner) return null;
+    if (members.length >= maxMembers) return '가족이 다 찼어요 ($maxMembers명까지)';
+    final batch = _db.batch()
+      ..update(_home, {
+        'members': FieldValue.arrayUnion([r.uid]),
+        'names.${r.uid}': r.name,
+        'approved': r.uid,
+      })
+      ..update(_home.collection('requests').doc(r.uid), {'state': 'ok'})
+      ..delete(_home.collection('invites').doc(r.code));
+    try {
+      await batch.commit();
+    } on FirebaseException catch (e) {
+      debugPrint('approve failed: $e');
+      return '수락하지 못했어요 (${e.code})';
+    }
+    return null;
+  }
+
+  /// 주인: 요청 거절.
+  Future<void> reject(JoinRequest r) async {
+    if (!isOwner) return;
+    await _home.collection('requests').doc(r.uid).update({'state': 'no'}).catchError((Object e) {
+      debugPrint('reject failed: $e');
+    });
   }
 
   /// 가족: 초대 QR로 주인의 집에 들어간다. 실패하면 사람이 읽을 문구.
@@ -253,7 +396,12 @@ class HomeStore extends ChangeNotifier {
           ? '초대 QR이 만료됐거나 가족이 다 찼어요 ($maxMembers명까지). 주인에게 새 초대 QR을 받아 주세요.'
           : '가족에 들어가지 못했어요 (${e.code})';
     }
-    // 예전 내 집은 그대로 두고 (나 혼자였으면 버려진다) 새 집으로 옮긴다.
+    await _moveTo(targetHome);
+    return null;
+  }
+
+  /// 예전 내 집은 그대로 두고 (나 혼자였으면 버려진다) 새 집으로 옮긴다.
+  Future<void> _moveTo(String targetHome) async {
     _homeSub?.cancel();
     _daysSub?.cancel();
     homeId = targetHome;
@@ -261,7 +409,6 @@ class HomeStore extends ChangeNotifier {
     await _p?.setString(_kHomeId, targetHome);
     _listen();
     notifyListeners();
-    return null;
   }
 
   /// 가족: 이 집에서 나간다 → 내 집이 새로 생긴다 (카메라는 비워짐).

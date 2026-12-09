@@ -90,6 +90,16 @@ class StatusSegment {
   Duration get duration => end.difference(start);
 }
 
+/// 카톡 링크로 들어오겠다는 요청 (주인이 수락·거절).
+class JoinRequest {
+  const JoinRequest(this.uid, this.name, this.code, this.at);
+
+  final String uid;
+  final String name;
+  final String code;
+  final int at;
+}
+
 /// 가족 구성원.
 class HomeMember {
   const HomeMember(this.uid, this.name, {required this.isOwner});

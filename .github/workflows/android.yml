@@ -64,8 +64,9 @@ jobs:
       # versionCode는 매번 올라가야 위에 덮어 설치된다 → 실행 번호 + 100
       - name: Build APK
         run: |
-          BUILD_NO=$((100 + ${{ github.run_number }}))
-          flutter build apk --release --build-number=$BUILD_NO --dart-define-from-file=../local.env
+          # 버전은 pubspec.yaml의 version 그대로 (아이폰과 같은 값)
+          BUILD_NO=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
+          flutter build apk --release --dart-define-from-file=../local.env
           cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/cat_cam.apk"
           echo "BUILD_NO=$BUILD_NO" >> "$GITHUB_ENV"
 

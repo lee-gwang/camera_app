@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.example.cat_cam",
+      "sha256_cert_fingerprints": [
+        "B2:89:EE:0C:89:58:7E:E8:05:93:86:60:6F:0B:9A:2D:E0:F1:04:FA:2A:E1:B2:D9:A8:4C:AA:E7:2C:11:5B:10"
+      ]
+    }
+  }
+]

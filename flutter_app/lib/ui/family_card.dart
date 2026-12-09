@@ -2,11 +2,12 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../home/home_store.dart';
 import 'common.dart';
 
-/// 홈 탭의 가족 카드: 구성원, 주인은 초대 QR·내보내기, 가족은 나가기, 혼자면 초대 받기.
+/// 홈 탭의 가족 카드: 구성원, 주인은 초대(카톡 링크·QR)·요청 수락·내보내기, 가족은 나가기, 혼자면 초대 받기.
 class FamilyCard extends StatelessWidget {
   const FamilyCard({super.key});
 
@@ -55,6 +56,42 @@ class FamilyCard extends StatelessWidget {
                               )
                             : null,
                       ),
+                    if (store.isOwner)
+                      for (final r in store.requests)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(Icons.mark_email_unread_rounded, color: theme.colorScheme.primary),
+                          title: Text("'${r.name}'님이 들어오려고 해요"),
+                          subtitle: const Text('카톡 초대 링크로 요청'),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              TextButton(onPressed: () => store.reject(r), child: const Text('거절')),
+                              FilledButton(
+                                onPressed: () async {
+                                  final err = await store.approve(r);
+                                  if (context.mounted) showToast(context, err ?? "'${r.name}'님이 가족이 됐어요");
+                                },
+                                child: const Text('수락'),
+                              ),
+                            ],
+                          ),
+                        ),
+                    if (store.pendingHome != null)
+                      ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.hourglass_top_rounded),
+                        title: const Text('주인 수락을 기다리는 중'),
+                        subtitle: const Text('수락되면 자동으로 들어가요'),
+                        trailing: TextButton(onPressed: store.cancelRequest, child: const Text('취소')),
+                      )
+                    else if (store.joinNotice != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Text(store.joinNotice!, style: TextStyle(color: theme.colorScheme.error)),
+                      ),
                     const SizedBox(height: 4),
                     Wrap(
                       spacing: 8,
@@ -62,9 +99,9 @@ class FamilyCard extends StatelessWidget {
                       children: [
                         if (store.isOwner && store.members.length < HomeStore.maxMembers)
                           FilledButton.icon(
-                            onPressed: () => _showInvite(context),
-                            icon: const Icon(Icons.qr_code_rounded),
-                            label: const Text('가족 초대 QR'),
+                            onPressed: () => _chooseInvite(context),
+                            icon: const Icon(Icons.person_add_alt_1_rounded),
+                            label: const Text('가족 초대'),
                           ),
                         if (store.isOwner && store.members.length == 1)
                           OutlinedButton(onPressed: () => _scanInvite(context), child: const Text('다른 가족에 들어가기')),
@@ -83,6 +120,55 @@ class FamilyCard extends StatelessWidget {
   Future<void> _scanInvite(BuildContext context) async {
     final err = await scanAndAddCamera(context, title: '주인 폰의 가족 초대 QR을 찍어주세요');
     if (err != null && context.mounted) showToast(context, err);
+  }
+
+  /// 가족 초대: 카톡(공유)으로 링크 보내기 또는 QR 보여주기.
+  Future<void> _chooseInvite(BuildContext context) async {
+    final how = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.chat_bubble_rounded, color: Color(0xFFE5C100)),
+              title: const Text('카카오톡으로 초대'),
+              subtitle: const Text('링크를 보내요. 상대가 누르면 내가 수락해야 들어와요'),
+              onTap: () => Navigator.pop(ctx, 'link'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.qr_code_rounded),
+              title: const Text('QR로 초대'),
+              subtitle: const Text('옆에 있는 가족이 찍으면 바로 들어와요'),
+              onTap: () => Navigator.pop(ctx, 'qr'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    if (how == 'qr') {
+      await _showInvite(context);
+    } else if (how == 'link') {
+      await _shareInvite(context);
+    }
+  }
+
+  Future<void> _shareInvite(BuildContext context) async {
+    final String link;
+    try {
+      link = await HomeStore.instance.createInvite(link: true);
+    } catch (e) {
+      if (context.mounted) showToast(context, '초대 링크를 못 만들었어요 ($e)');
+      return;
+    }
+    // 공유 창에서 카카오톡을 고르면 된다 (문자·다른 메신저도 가능).
+    await SharePlus.instance.share(ShareParams(
+      text: '냥캠 가족 초대예요. 눌러서 들어와 주세요 (10분 동안만 쓸 수 있어요)\n$link',
+      subject: '냥캠 가족 초대',
+    ));
+    if (context.mounted) showToast(context, '상대가 링크를 누르면 여기 가족 카드에 수락 버튼이 떠요');
   }
 
   Future<void> _showInvite(BuildContext context) async {
