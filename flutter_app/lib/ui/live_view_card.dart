@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../home/home_store.dart';
 import '../pairing/pair_info.dart';
@@ -38,11 +37,6 @@ class _LiveViewCardState extends State<LiveViewCard> {
     if (mounted) setState(() => _scanError = err);
   }
 
-  Future<void> _editMyName() async {
-    final v = await showNameDialog(context, title: '내 별명 (카메라 폰에 보여요)', initial: store.myName, hint: '예: 엄마, 아빠');
-    if (v != null) store.setMyName(v);
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([store, HomeStore.instance]),
@@ -56,11 +50,11 @@ class _LiveViewCardState extends State<LiveViewCard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
+                  const Row(
                     children: [
-                      const TossGraphic(TossGraphicKind.liveStream, size: 24),
-                      const SizedBox(width: 8),
-                      const Expanded(
+                      TossGraphic(TossGraphicKind.liveStream, size: 24),
+                      SizedBox(width: 8),
+                      Expanded(
                         child: Text(
                           '실시간 보기',
                           style: TextStyle(
@@ -68,32 +62,6 @@ class _LiveViewCardState extends State<LiveViewCard> {
                             fontSize: 17,
                             color: TossColors.ink900,
                             letterSpacing: -0.3,
-                          ),
-                        ),
-                      ),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(99),
-                        onTap: _editMyName,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: TossColors.tileGray,
-                            borderRadius: BorderRadius.circular(99),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const TossGraphic(TossGraphicKind.personAvatar, size: 18),
-                              const SizedBox(width: 6),
-                              Text(
-                                store.myName,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: TossColors.ink700,
-                                ),
-                              ),
-                            ],
                           ),
                         ),
                       ),
@@ -128,7 +96,7 @@ class _LiveViewCardState extends State<LiveViewCard> {
                             style: TextStyle(color: TossColors.ink500, fontSize: 13),
                           ),
                           const SizedBox(height: 14),
-                          FilledButton(onPressed: _scan, child: const Text('카메라 연동하기 (QR 스캔)')),
+                          FilledButton(onPressed: _scan, child: const Text('카메라 연동하기')),
                         ],
                       ),
                     ),
@@ -288,69 +256,12 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
         _status = switch (e) {
           UnauthorizedException() => '인증 오류: $e',
           ViewerRejectedException() => '접속 제한: $e',
-          CameraOfflineException() => "$e (카메라에서 '새 QR'을 눌렀다면 QR을 다시 찍어주세요)",
+          CameraOfflineException() => "$e (카메라에서 '새 코드'를 눌렀다면 다시 찍어주세요)",
           _ when cloud => '인터넷 연결을 확인해 주세요. ($e)',
-          _ => '카메라를 못 찾았어요. 같은 와이파이인지, 카메라 앱이 켜져 있는지 확인해 주세요. '
-              '(IP가 바뀌었으면 연동 해제 후 QR을 다시 찍어주세요)',
+          _ => '카메라를 못 찾았어요. 같은 와이파이인지, 카메라 앱이 켜져 있는지 확인해 주세요.',
         };
       });
     }
-  }
-
-  Future<void> _rename() async {
-    final v = await showNameDialog(
-      context,
-      title: '카메라 별명 (나만 보여요)',
-      initial: widget.saved.displayName,
-      hint: widget.saved.info.name,
-    );
-    if (v != null) store.renameCamera(widget.saved.id, v);
-  }
-
-  void _share() {
-    final info = widget.saved.info;
-    showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('카메라 QR 공유'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              "가족 폰의 냥캠 앱(또는 기본 카메라)으로 찍으면 '${info.name}'을 같이 볼 수 있어요. "
-              '한 카메라는 ${PairingStore.maxViewers}명까지 볼 수 있어요.',
-            ),
-            const SizedBox(height: 12),
-            Container(
-              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
-              padding: const EdgeInsets.all(8),
-              child: QrImageView(data: info.toUri(), size: 220),
-            ),
-          ],
-        ),
-        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('닫기'))],
-      ),
-    );
-  }
-
-  Future<void> _confirmUnpair() async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text("'${widget.saved.displayName}' 연동을 해제할까요?"),
-        content: const Text('다시 보려면 QR을 다시 찍어야 해요.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('해제', style: TextStyle(color: TossColors.red)),
-          ),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    _disconnect();
-    store.removeCamera(widget.saved.id);
   }
 
   @override
@@ -364,27 +275,6 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            const TossGraphic(TossGraphicKind.cameraDevice, size: 22),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    saved.displayName,
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15.5, color: TossColors.ink900),
-                  ),
-                  if (saved.alias != null && saved.alias != saved.info.name)
-                    Text('원래 이름: ${saved.info.name}', style: const TextStyle(fontSize: 12, color: TossColors.ink500)),
-                ],
-              ),
-            ),
-            TextButton(onPressed: _rename, child: const Text('별명 수정')),
-          ],
-        ),
-        const SizedBox(height: 6),
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: AspectRatio(
@@ -406,7 +296,7 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                _status,
+                '${saved.displayName} · $_status',
                 style: TextStyle(
                   fontSize: 13,
                   color: _connected ? TossColors.ink700 : TossColors.ink500,
@@ -419,7 +309,6 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
         const SizedBox(height: 12),
         TalkButton(enabled: _connected, onTalking: _client.setTalking),
         const SizedBox(height: 10),
-        // 참고 PNG 하단의 '퇴근' + '일 시작하기' 버튼 쌍 배치
         Row(
           children: [
             Expanded(child: OutlinedButton(onPressed: _disconnect, child: const Text('끊기'))),
@@ -427,20 +316,6 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
             Expanded(child: FilledButton(onPressed: _connect, child: const Text('다시 연결'))),
           ],
         ),
-        if (canManageCameras)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                if (!HomeStore.instance.ready) TextButton(onPressed: _share, child: const Text('카메라 QR 공유')),
-                TextButton(
-                  onPressed: _confirmUnpair,
-                  child: const Text('연동 해제', style: TextStyle(color: TossColors.ink500)),
-                ),
-              ],
-            ),
-          ),
       ],
     );
   }

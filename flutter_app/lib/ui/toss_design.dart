@@ -202,6 +202,9 @@ enum TossGraphicKind {
   statusHospital,
   statusPlay,
   statusSleep,
+  widgetGrid,
+  roleSwitch,
+  previewSpark,
 }
 
 /// 투명 배경 위에 부드러운 매트 그라데이션으로 그리는 Toss 스타일 벡터 아이콘 위젯.
@@ -277,6 +280,12 @@ class _TossGraphicPainter extends CustomPainter {
         _drawStatusPlay(c);
       case TossGraphicKind.statusSleep:
         _drawStatusSleep(c);
+      case TossGraphicKind.widgetGrid:
+        _drawWidgetGrid(c);
+      case TossGraphicKind.roleSwitch:
+        _drawRoleSwitch(c);
+      case TossGraphicKind.previewSpark:
+        _drawPreviewSpark(c);
     }
     c.restore();
   }
@@ -639,17 +648,48 @@ class _TossGraphicPainter extends CustomPainter {
     c.drawPath(_p('M31 10H37.2L31 16.2H37.2'), _stroke(TossColors.indigo, 2.4));
   }
 
+  /// 21) 홈 화면 위젯 추가 아이콘
+  static void _drawWidgetGrid(Canvas c) {
+    _rrect(c, 7, 7, 15, 15, 4.5, _fill(TossColors.blue));
+    _rrect(c, 26, 7, 15, 15, 4.5, _fill(const Color(0xFFDCE3EE)));
+    _rrect(c, 7, 26, 15, 15, 4.5, _fill(const Color(0xFFDCE3EE)));
+    _rrect(c, 26, 26, 15, 15, 4.5, _fill(TossColors.blueSoft));
+    c.drawPath(_p('M33.5 30V37M30 33.5H37'), _stroke(TossColors.blue, 2.6));
+  }
+
+  /// 22) 기기 역할 전환 아이콘
+  static void _drawRoleSwitch(Canvas c) {
+    c.drawCircle(const Offset(24, 24), 19, _fill(const Color(0xFFEEF2F7)));
+    c.drawPath(
+      _p('M15 19H32M32 19L27.5 14.5M33 29H16M16 29L20.5 33.5'),
+      _stroke(TossColors.ink700, 3.0),
+    );
+  }
+
+  /// 23) 감지 미리보기 아이콘
+  static void _drawPreviewSpark(Canvas c) {
+    _rrect(c, 6, 9, 36, 30, 8, _fill(const Color(0xFFE7EDF5)));
+    c.drawCircle(const Offset(20, 24), 6.5, _fill(const Color(0xFFFFA940)));
+    c.drawCircle(const Offset(32, 19), 3.2, _fill(TossColors.blue));
+    _rrect(c, 28, 26, 8, 3.2, 1.6, _fill(const Color(0xFFB8C4D4)));
+  }
+
   @override
   bool shouldRepaint(_TossGraphicPainter oldDelegate) => oldDelegate.kind != kind;
 }
 
-/// 카카오톡 참고 PNG 하단 탭바를 그대로 재현한 둥근 상단 화이트 탭바.
-/// 선택된 탭은 검은 원형/솔리드 아이콘 + 진한 글자, 비선택 탭은 연회색 라인 아이콘.
+/// 카카오톡 참고 화면 하단 탭바를 재현한 4탭(홈·기록·달성·설정) 둥근 화이트 탭바.
 class TossBottomNavBar extends StatelessWidget {
-  const TossBottomNavBar({super.key, required this.selectedIndex, required this.onSelected});
+  const TossBottomNavBar({
+    super.key,
+    required this.selectedIndex,
+    required this.onSelected,
+    this.showSettingsBadge = false,
+  });
 
   final int selectedIndex;
   final ValueChanged<int> onSelected;
+  final bool showSettingsBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -657,6 +697,7 @@ class TossBottomNavBar extends StatelessWidget {
       (_NavGlyph.home, '홈'),
       (_NavGlyph.record, '기록'),
       (_NavGlyph.medal, '달성'),
+      (_NavGlyph.settings, '설정'),
     ];
     return Container(
       decoration: const BoxDecoration(
@@ -679,10 +720,25 @@ class TossBottomNavBar extends StatelessWidget {
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        SizedBox(
-                          width: 26,
-                          height: 26,
-                          child: CustomPaint(painter: _NavIconPainter(item.$1, selected: selectedIndex == i)),
+                        Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            SizedBox(
+                              width: 26,
+                              height: 26,
+                              child: CustomPaint(painter: _NavIconPainter(item.$1, selected: selectedIndex == i)),
+                            ),
+                            if (item.$1 == _NavGlyph.settings && showSettingsBadge)
+                              Positioned(
+                                right: -2,
+                                top: -1,
+                                child: Container(
+                                  width: 7,
+                                  height: 7,
+                                  decoration: const BoxDecoration(color: TossColors.red, shape: BoxShape.circle),
+                                ),
+                              ),
+                          ],
                         ),
                         const SizedBox(height: 4),
                         Text(
@@ -706,7 +762,7 @@ class TossBottomNavBar extends StatelessWidget {
   }
 }
 
-enum _NavGlyph { home, record, medal }
+enum _NavGlyph { home, record, medal, settings }
 
 class _NavIconPainter extends CustomPainter {
   const _NavIconPainter(this.glyph, {required this.selected});
@@ -800,6 +856,26 @@ class _NavIconPainter extends CustomPainter {
               ..lineTo(16.8, 16.2),
             idleStroke,
           );
+        }
+      case _NavGlyph.settings:
+        if (selected) {
+          c.drawCircle(const Offset(13, 13), 9.6, Paint()..color = activeColor);
+          final line = Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.9
+            ..strokeCap = StrokeCap.round
+            ..color = Colors.white;
+          c.drawLine(const Offset(8.2, 10.2), const Offset(17.8, 10.2), line);
+          c.drawLine(const Offset(8.2, 15.8), const Offset(17.8, 15.8), line);
+          c.drawCircle(const Offset(11.0, 10.2), 2.0, Paint()..color = Colors.white);
+          c.drawCircle(const Offset(15.0, 15.8), 2.0, Paint()..color = Colors.white);
+        } else {
+          c.drawLine(const Offset(5.2, 9.2), const Offset(20.8, 9.2), idleStroke);
+          c.drawLine(const Offset(5.2, 16.8), const Offset(20.8, 16.8), idleStroke);
+          c.drawCircle(const Offset(10.2, 9.2), 2.5, Paint()..color = TossColors.white);
+          c.drawCircle(const Offset(10.2, 9.2), 2.5, idleStroke);
+          c.drawCircle(const Offset(15.8, 16.8), 2.5, Paint()..color = TossColors.white);
+          c.drawCircle(const Offset(15.8, 16.8), 2.5, idleStroke);
         }
     }
     c.restore();

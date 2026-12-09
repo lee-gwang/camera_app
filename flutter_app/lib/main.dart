@@ -13,6 +13,7 @@ import 'ui/achievement_screen.dart';
 import 'ui/camera_screen.dart';
 import 'ui/common.dart';
 import 'ui/record_screen.dart';
+import 'ui/settings_screen.dart';
 import 'ui/toss_design.dart';
 import 'ui/viewer_screen.dart';
 import 'usage/usage_log.dart';
@@ -121,20 +122,31 @@ class _ViewerShellState extends State<ViewerShell> {
   int _tab = 0;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: IndexedStack(
-          index: _tab,
-          children: [
-            ViewerScreen(onChangeRole: widget.onChangeRole),
-            const RecordScreen(),
-            const AchievementScreen(),
-          ],
-        ),
-        bottomNavigationBar: TossBottomNavBar(
+  Widget build(BuildContext context) {
+    final home = HomeStore.instance;
+    return Scaffold(
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          ViewerScreen(
+            onOpenRecord: () => setState(() => _tab = 1),
+            onOpenSettings: () => setState(() => _tab = 3),
+          ),
+          const RecordScreen(),
+          const AchievementScreen(),
+          SettingsScreen(onChangeRole: widget.onChangeRole),
+        ],
+      ),
+      bottomNavigationBar: ListenableBuilder(
+        listenable: home,
+        builder: (context, _) => TossBottomNavBar(
           selectedIndex: _tab,
+          showSettingsBadge: home.ready && home.isOwner && home.requests.isNotEmpty,
           onSelected: (i) => setState(() => _tab = i),
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// 처음 실행 시: 이 기기를 카메라(공기계)로 쓸지, 뷰어(내 폰)로 쓸지 고른다.

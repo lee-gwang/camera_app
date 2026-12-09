@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.net.Uri
@@ -24,7 +23,6 @@ import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
-import android.view.ViewOutlineProvider
 import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -35,16 +33,13 @@ import com.example.cat_cam.ui.CatSceneRenderer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
-import kotlin.math.sin
 
 /**
- * 어떤 앱을 쓰든 화면 위를 돌아다니는 "치즈 캠" 작은 창 (다른 앱 위에 표시 권한).
+ * 다른 앱 위에 배경 없이 치즈 고양이와 놀이기구만 깔끔하게 띄워 두는 오버레이 서비스.
  *
- * 목업 장면(배경·장난감·감지 박스 포함)을 매 프레임 그대로 그린 카드가
- * 화면 가장자리 사이를 통통 튀며 왔다갔다 걸어다닌다.
- * - 끌어서 옮기기: 놓은 자리에서 다시 걸어다님
- * - 탭: 앱 열기
- * - 길게 누르기: 끄기
+ * - 화면 여기저기 돌아다니지 않고 놓아둔 한자리에 고정되어 제자리 모션(꼬리·앞발·장난감)만 움직인다.
+ * - 손가락으로 끌어서 원하는 위치로 옮기면 그 자리에 그대로 머문다.
+ * - 탭: 앱 열기 / 길게 누르기: 끄기
  */
 class FloatingCatService : Service() {
 
@@ -59,7 +54,6 @@ class FloatingCatService : Service() {
         fun canDraw(context: Context): Boolean =
             Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context)
 
-        /** "다른 앱 위에 표시" 설정 화면. */
         fun permissionIntent(context: Context): Intent =
             Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}"))
 
@@ -105,9 +99,10 @@ class FloatingCatService : Service() {
 
     private fun addWindow() {
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        val density = resources.displayMetrics.density
-        val w = (176 * density).toInt()
-        val h = (w * CatSceneRenderer.HEIGHT / CatSceneRenderer.WIDTH).toInt()
+        val dm = resources.displayMetrics
+        val density = dm.density
+        val w = (156 * density).toInt()
+        val h = (w * CatSceneRenderer.OVERLAY_HEIGHT / CatSceneRenderer.OVERLAY_WIDTH).toInt()
 
         @Suppress("DEPRECATION")
         val type = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -118,11 +113,12 @@ class FloatingCatService : Service() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 0
-            y = (resources.displayMetrics.heightPixels * 0.62f).toInt()
+            x = (dm.widthPixels - w - (16 * density).toInt()).coerceAtLeast(0)
+            y = (dm.heightPixels * 0.66f).toInt()
         }
 
-        val v = FloatingCatView(this, params, wm,
+        val v = FloatingCatView(
+            this, params, wm,
             onTap = {
                 startActivity(
                     Intent(this, MainActivity::class.java)
@@ -140,7 +136,7 @@ class FloatingCatService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL_ID) == null) {
             nm.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "떠다니는 고양이", NotificationManager.IMPORTANCE_MIN),
+                NotificationChannel(CHANNEL_ID, "떠다니는 치즈", NotificationManager.IMPORTANCE_MIN),
             )
         }
         val open = PendingIntent.getActivity(
@@ -151,9 +147,9 @@ class FloatingCatService : Service() {
             PendingIntent.FLAG_IMMUTABLE,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("치즈가 화면 위를 돌아다니는 중 🐱")
-            .setContentText("창을 길게 누르면 꺼져요")
+            .setSmallIcon(R.drawable.ic_stat_cat)
+            .setContentTitle("치즈가 화면 위에 떠 있어요")
+            .setContentText("끌어서 위치를 옮기거나 길게 눌러 끌 수 있어요")
             .setContentIntent(open)
             .addAction(0, "끄기", stop)
             .setOngoing(true)
@@ -163,7 +159,7 @@ class FloatingCatService : Service() {
 }
 
 /**
- * 장면을 매 프레임 그리고, 창 위치를 옮겨서 화면 위를 걸어다니게 하는 뷰.
+ * 완전 투명한 배경 위에 고양이와 놀이기구만 제자리에서 그리는 뷰 (자동 이동 없음).
  */
 @SuppressLint("ViewConstructor")
 private class FloatingCatView(
@@ -175,23 +171,9 @@ private class FloatingCatView(
 ) : View(context) {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        color = Color.argb(90, 255, 255, 255)
-    }
     private val startedAt = SystemClock.elapsedRealtime()
-    private val density = resources.displayMetrics.density
-    private val corner = 14 * density
-
-    /** 걷는 속도(px/초)와 방향. */
-    private val speed = 70 * density
-    private var dir = 1
-    private var baseY = params.y.toFloat()
-    private var posX = params.x.toFloat()
-    private var lastFrameNanos = 0L
     private var animating = false
 
-    // 드래그 상태
     private var dragging = false
     private var downRawX = 0f
     private var downRawY = 0f
@@ -206,21 +188,12 @@ private class FloatingCatView(
     }
 
     init {
-        outlineProvider = object : ViewOutlineProvider() {
-            override fun getOutline(view: View, outline: Outline) {
-                outline.setRoundRect(0, 0, view.width, view.height, corner)
-            }
-        }
-        clipToOutline = true
-        elevation = 8 * density
+        setBackgroundColor(Color.TRANSPARENT)
     }
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!animating) return
-            val dt = if (lastFrameNanos == 0L) 0f else (frameTimeNanos - lastFrameNanos) / 1e9f
-            lastFrameNanos = frameTimeNanos
-            if (!dragging) walk(dt.coerceAtMost(0.1f))
             invalidate()
             Choreographer.getInstance().postFrameCallback(this)
         }
@@ -229,7 +202,6 @@ private class FloatingCatView(
     fun startAnimating() {
         if (animating) return
         animating = true
-        lastFrameNanos = 0L
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
@@ -239,33 +211,16 @@ private class FloatingCatView(
         removeCallbacks(longPress)
     }
 
-    /** 가장자리 사이를 왔다갔다 하며 통통 튄다. */
-    private fun walk(dt: Float) {
-        val screenW = resources.displayMetrics.widthPixels
-        val maxX = (screenW - params.width).coerceAtLeast(0).toFloat()
-        posX += dir * speed * dt
-        if (posX <= 0f) { posX = 0f; dir = 1 }
-        if (posX >= maxX) { posX = maxX; dir = -1 }
-        val t = (SystemClock.elapsedRealtime() - startedAt) / 1000f
-        val hop = abs(sin(t * Math.PI.toFloat() * 2.2f)) * 6 * density
-        params.x = posX.toInt()
-        params.y = (baseY - hop).toInt()
-        if (isAttachedToWindow) runCatching { wm.updateViewLayout(this, params) }
-    }
-
     override fun onDraw(canvas: Canvas) {
-        val s = width / CatSceneRenderer.WIDTH
+        val s = width / CatSceneRenderer.OVERLAY_WIDTH
         canvas.save()
         canvas.scale(s, s)
-        CatSceneRenderer.drawScene(
-            canvas, paint,
+        CatSceneRenderer.drawCharacterOnly(
+            canvas,
+            paint,
             elapsedMs = SystemClock.elapsedRealtime() - startedAt,
-            confidence = 98,
-            cameraLabel = "거실",
         )
         canvas.restore()
-        border.strokeWidth = 2 * density
-        canvas.drawRoundRect(1f, 1f, width - 1f, height - 1f, corner, corner, border)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -273,8 +228,10 @@ private class FloatingCatView(
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 dragging = false
-                downRawX = event.rawX; downRawY = event.rawY
-                downX = params.x; downY = params.y
+                downRawX = event.rawX
+                downRawY = event.rawY
+                downX = params.x
+                downY = params.y
                 postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE -> {
@@ -285,17 +242,16 @@ private class FloatingCatView(
                     removeCallbacks(longPress)
                 }
                 if (dragging) {
-                    params.x = (downX + dx).toInt()
-                    params.y = (downY + dy).toInt()
+                    val maxX = (resources.displayMetrics.widthPixels - params.width).coerceAtLeast(0)
+                    val maxY = (resources.displayMetrics.heightPixels - params.height).coerceAtLeast(0)
+                    params.x = (downX + dx).toInt().coerceIn(0, maxX)
+                    params.y = (downY + dy).toInt().coerceIn(0, maxY)
                     runCatching { wm.updateViewLayout(this, params) }
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPress)
                 if (dragging) {
-                    // 놓은 자리에서 다시 걸어다닌다.
-                    posX = params.x.toFloat()
-                    baseY = params.y.toFloat()
                     dragging = false
                 } else if (event.actionMasked == MotionEvent.ACTION_UP &&
                     event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout()
