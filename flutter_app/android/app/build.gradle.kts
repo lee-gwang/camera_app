@@ -27,6 +27,11 @@ android {
         versionName = flutter.versionName
     }
 
+    // 릴리스 빌드 중 lint가 CI(JDK 17)에서 자체 버그로 죽음 (NoSuchMethodError in JavaDocParser) → 릴리스 lint 생략
+    lint {
+        checkReleaseBuilds = false
+    }
+
     buildFeatures {
         compose = true
     }
