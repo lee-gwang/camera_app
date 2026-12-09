@@ -47,18 +47,18 @@ import com.example.cat_cam.data.CatStatusStore
 import com.example.cat_cam.data.durationText
 import com.example.cat_cam.data.relativeTimeText
 
-// 처음 만든 '냥캠 잠금화면 위젯' 목업의 팔레트
-private val Glass = ColorProvider(Color(0xD92B2147))       // 보라빛 반투명 유리
-private val Room = ColorProvider(Color(0xFF3B2F4A))
-private val Ink = ColorProvider(Color(0xFFFFFAF3))
-private val InkSoft = ColorProvider(Color(0xB8FFFAF3))
-private val Fur = ColorProvider(Color(0xFFF4A259))
-private val FloorInk = ColorProvider(Color(0xFF2A2233))
-private val Toy2 = ColorProvider(Color(0xFFFFD166))
-private val LiveBg = ColorProvider(Color(0x2EFF4D5E))
+// 깔끔한 토스 화이트·다크슬레이트 위젯 팔레트
+private val Glass = ColorProvider(Color(0xF2191F28))
+private val Room = ColorProvider(Color(0xFF222A36))
+private val Ink = ColorProvider(Color(0xFFFFFFFF))
+private val InkSoft = ColorProvider(Color(0xB3FFFFFF))
+private val Fur = ColorProvider(Color(0xFFFFA940))
+private val FloorInk = ColorProvider(Color(0xFF151B24))
+private val Toy2 = ColorProvider(Color(0xFF3182F6))
+private val LiveBg = ColorProvider(Color(0x2EF04452))
 private val LiveText = ColorProvider(Color(0xFFFFB3BB))
-private val LiveDot = ColorProvider(Color(0xFFFF4D5E))
-private val IdleBg = ColorProvider(Color(0x26FFFFFF))
+private val LiveDot = ColorProvider(Color(0xFFF04452))
+private val IdleBg = ColorProvider(Color(0x24FFFFFF))
 
 /** 홈 화면·잠금화면 위젯: 반려동물 지금 상태(산책 중 등, 가족 공유) + 고양이 감지 여부 + 최근 CCTV 스냅샷. */
 class CatCamWidget : GlanceAppWidget() {

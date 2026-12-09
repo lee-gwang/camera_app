@@ -72,7 +72,7 @@ object CatLiveUpdateNotifier {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-        val title = if (status.detected) "🐱 치즈가 ${status.activity.ifBlank { "${status.cameraName}에 있어요" }}" else "💤 치즈 자리 비움"
+        val title = if (status.detected) "치즈가 ${status.activity.ifBlank { "${status.cameraName}에 있어요" }}" else "치즈 자리 비움"
         val body = if (status.detected) {
             "냥캠 · ${status.cameraName} · ${clockText(status.detectedSinceMillis)}부터 ${durationText(status.detectedSinceMillis)} · 고양이 ${status.confidence}%"
         } else {

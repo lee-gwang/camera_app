@@ -14,6 +14,7 @@ import '../rtc/lan_signaling_server.dart';
 import '../rtc/rtc.dart';
 import '../rtc/signaling.dart';
 import 'common.dart';
+import 'toss_design.dart';
 
 typedef _PcState = RTCPeerConnectionState;
 
@@ -210,19 +211,34 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                       direction: Axis.vertical,
                       spacing: 8,
                       children: [
-                        Pill('● ${store.cameraName}', const Color(0xCCD32F2F)),
+                        Pill(
+                          store.cameraName,
+                          const Color(0xD9191F28),
+                          leading: Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(color: TossColors.red, shape: BoxShape.circle),
+                          ),
+                        ),
                         if (!_cloud && _ip == null && _granted == true)
                           const Pill('와이파이에 연결해 주세요', Color(0x99000000)),
                         Pill(
                           watchingNames.isNotEmpty
-                              ? '👀 보는 중: ${watchingNames.join(', ')}'
+                              ? '보는 중: ${watchingNames.join(', ')}'
                               : connecting
                                   ? '연결 중…'
                                   : '지금 보는 사람 없음',
                           const Color(0x99000000),
+                          leading: watchingNames.isNotEmpty
+                              ? const TossGraphic(TossGraphicKind.watchingEye, size: 16)
+                              : null,
                         ),
                         if (_talkers.isNotEmpty)
-                          Pill('🔊 ${_talkers.map(_nameOf).join('님, ')}님이 말하는 중', const Color(0xCC2E7D32)),
+                          Pill(
+                            '${_talkers.map(_nameOf).join('님, ')}님이 말하는 중',
+                            const Color(0xD92EB875),
+                            leading: const TossGraphic(TossGraphicKind.speakerWave, size: 16),
+                          ),
                       ],
                     ),
                   ),
@@ -263,7 +279,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                 padding: const EdgeInsets.all(24),
                 child: OutlinedButton(
                   onPressed: widget.onChangeRole,
-                  style: OutlinedButton.styleFrom(foregroundColor: Colors.white),
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: const Color(0x99191F28),
+                    foregroundColor: Colors.white,
+                  ),
                   child: const Text('역할 바꾸기'),
                 ),
               ),
@@ -281,22 +300,24 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: align, children: children),
       );
 
-  static const _link = Color(0xFF3949AB);
+  static const _link = TossColors.blueText;
 
   /// 뷰어 폰으로 찍을 연동 QR. 안에 카메라 ID·비밀키(·같은 와이파이 모드면 IP)·카메라 이름이 들어 있다.
   Widget _qrCard(String host) => _card([
-        const Text('보는 폰으로 QR을 찍어주세요', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
+        const Text('보는 폰으로 QR을 찍어주세요', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: TossColors.ink900)),
         const SizedBox(height: 6),
         Text(
           '가족 ${PairingStore.maxViewers}명까지 같은 QR을 찍으면 돼요 (지금 ${store.members.length}명)',
-          style: const TextStyle(fontSize: 12, color: Colors.black54),
+          style: const TextStyle(fontSize: 12.5, color: TossColors.ink500),
         ),
         const SizedBox(height: 10),
         QrImageView(data: store.cameraInfo(host: host).toUri(), size: 240, backgroundColor: Colors.white),
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('📷 ${store.cameraName}', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+            const TossGraphic(TossGraphicKind.cameraDevice, size: 20),
+            const SizedBox(width: 6),
+            Text(store.cameraName, style: const TextStyle(color: TossColors.ink900, fontWeight: FontWeight.w700)),
             TextButton(onPressed: _rename, child: const Text('이름 바꾸기', style: TextStyle(color: _link))),
           ],
         ),
@@ -320,35 +341,41 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     return _card(align: CrossAxisAlignment.start, [
       Text(
         '등록된 사람 ${members.length}/${PairingStore.maxViewers}',
-        style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black),
+        style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17, color: TossColors.ink900),
       ),
-      Text('지금 보는 중 ${members.where(watching).length}명', style: const TextStyle(fontSize: 12, color: Colors.black54)),
-      const SizedBox(height: 10),
-      if (members.isEmpty) const Text("아직 아무도 등록하지 않았어요. '연동 QR'을 보여주세요.", style: TextStyle(color: Colors.black54)),
+      Text('지금 보는 중 ${members.where(watching).length}명', style: const TextStyle(fontSize: 12.5, color: TossColors.ink500)),
+      const SizedBox(height: 12),
+      if (members.isEmpty) const Text("아직 아무도 등록하지 않았어요. '연동 QR'을 보여주세요.", style: TextStyle(color: TossColors.ink500)),
       for (final m in members)
         Padding(
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.only(bottom: 10),
           child: Row(
             children: [
+              const TossGraphic(TossGraphicKind.personAvatar, size: 32),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('👤 ${m.name}', style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold)),
+                    Text(m.name, style: const TextStyle(color: TossColors.ink900, fontWeight: FontWeight.w700)),
                     Text(
-                      '📱 ${m.device.isEmpty ? '기기 정보 없음 (앱 업데이트 전 등록)' : m.device}',
-                      style: const TextStyle(fontSize: 12, color: Colors.black54),
+                      m.device.isEmpty ? '기기 정보 없음 (앱 업데이트 전 등록)' : m.device,
+                      style: const TextStyle(fontSize: 12, color: TossColors.ink500),
                     ),
                     Text(
-                      watching(m) ? '● 지금 보는 중' : '○ 안 보는 중',
-                      style: TextStyle(fontSize: 12, color: watching(m) ? const Color(0xFF2E7D32) : Colors.grey),
+                      watching(m) ? '● 지금 보는 중' : '○ 대기 중',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: watching(m) ? FontWeight.w600 : FontWeight.w400,
+                        color: watching(m) ? TossColors.green : TossColors.ink500,
+                      ),
                     ),
                   ],
                 ),
               ),
               TextButton(
                 onPressed: () => _confirmRemove(m),
-                child: const Text('등록 해제', style: TextStyle(color: Color(0xFFD32F2F))),
+                child: const Text('등록 해제', style: TextStyle(color: TossColors.red)),
               ),
             ],
           ),

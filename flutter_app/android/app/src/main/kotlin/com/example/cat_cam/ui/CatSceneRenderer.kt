@@ -21,13 +21,13 @@ import java.util.Locale
  * 위젯/알림에 밀어넣으면, 배민라이더 아이콘처럼 프레임 전환으로 움직이는 것처럼 보인다.
  */
 object CatSceneRenderer {
-    private const val FUR = 0xFFF4A259.toInt()
-    private const val FUR_DARK = 0xFFD9803A.toInt()
-    private const val CREAM = 0xFFFFF3E4.toInt()
-    private const val PINK = 0xFFFF9FB2.toInt()
-    private const val INK = 0xFF2A2233.toInt()
-    private const val TOY = 0xFF7CC6FE.toInt()
-    private const val TOY2 = 0xFFFFD166.toInt()
+    private const val FUR = 0xFFFFA940.toInt()
+    private const val FUR_DARK = 0xFFDF7E1B.toInt()
+    private const val CREAM = 0xFFFFF5E6.toInt()
+    private const val PINK = 0xFFFF95A8.toInt()
+    private const val INK = 0xFF151B24.toInt()
+    private const val TOY = 0xFF59A5FF.toInt()
+    private const val TOY2 = 0xFF3182F6.toInt()
 
     fun renderCatFrame(
         elapsedMs: Long,
@@ -78,8 +78,8 @@ object CatSceneRenderer {
             floatArrayOf(0f, 0f, -3f, -3f, 0f),
         )
 
-        // 방 배경
-        p.shader = LinearGradient(0f, 0f, 0f, h, 0xFF5A4466.toInt(), 0xFF3B2F4A.toInt(), Shader.TileMode.CLAMP)
+        // 방 배경 (토스 다크 슬레이트)
+        p.shader = LinearGradient(0f, 0f, 0f, h, 0xFF242D3B.toInt(), 0xFF181F29.toInt(), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, p)
         p.shader = null
         fill(c, p, "M230,0 L300,0 L260,110 L190,110 Z", Color.argb(15, 255, 255, 255))
@@ -154,7 +154,7 @@ object CatSceneRenderer {
         val label = "고양이 $confidence%"
         val lw = p.measureText(label) + 10f
         c.drawRoundRect(RectF(box.left - 0.75f, box.top - 14f, box.left - 0.75f + lw, box.top), 3f, 3f, p)
-        p.color = INK; c.drawText(label, box.left + 4.25f, box.top - 3.5f, p)
+        p.color = Color.WHITE; c.drawText(label, box.left + 4.25f, box.top - 3.5f, p)
         p.isFakeBoldText = false
 
         // OSD

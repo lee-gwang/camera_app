@@ -5,9 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../home/home_models.dart';
 import '../home/home_store.dart';
+import 'toss_design.dart';
 
-/// 기록 탭: 버튼을 누르면 "지금부터" 그 상태가 시작되고, 다음 버튼을 누르면 끝난다.
-/// 아래에 하루 타임라인이 "산책 32분 14:47 ~ 15:19"처럼 쌓인다. 가족 모두 같은 기록을 본다.
+/// 기록 탭: 참고 화면(Toss / Flex 근무 기록) 레이아웃과 색감 그대로,
+/// 버튼을 누르면 "지금부터" 그 상태가 시작되고 아래에 하루 타임라인이 깔끔하게 쌓인다.
 class RecordScreen extends StatefulWidget {
   const RecordScreen({super.key});
 
@@ -19,6 +20,7 @@ class _RecordScreenState extends State<RecordScreen> {
   final store = HomeStore.instance;
   late DateTime _day = _today();
   Timer? _tick;
+  bool _wasToday = true;
 
   static DateTime _today() {
     final n = DateTime.now();
@@ -30,17 +32,13 @@ class _RecordScreenState extends State<RecordScreen> {
   @override
   void initState() {
     super.initState();
-    // 진행 중인 구간의 "32분째"가 흐르게 30초마다 다시 그린다.
     _tick = Timer.periodic(const Duration(seconds: 30), (_) {
       if (!mounted) return;
-      // 자정이 지나면 오늘 화면을 새 날짜로 넘긴다.
       setState(() {
         if (_wasToday && !_isToday) _day = _today();
       });
     });
   }
-
-  bool _wasToday = true;
 
   @override
   void dispose() {
@@ -62,42 +60,71 @@ class _RecordScreenState extends State<RecordScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
+      backgroundColor: TossColors.white,
       body: SafeArea(
         child: ListenableBuilder(
           listenable: store,
           builder: (context, _) {
             if (!store.ready) {
-              return Padding(
-                padding: const EdgeInsets.all(20),
-                child: Text(
-                  store.error ?? (store.available ? '가족 정보를 불러오는 중…' : '인터넷에 연결돼야 기록할 수 있어요'),
-                  style: TextStyle(color: store.error != null ? theme.colorScheme.error : null),
+              return Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    store.error ?? (store.available ? '가족 정보를 불러오는 중…' : '인터넷에 연결돼야 기록할 수 있어요'),
+                    style: TextStyle(color: store.error != null ? theme.colorScheme.error : TossColors.ink500),
+                  ),
                 ),
               );
             }
             final segs = store.segmentsOn(_day);
             final totals = store.totalsOn(_day);
             return ListView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
               children: [
+                // 상단 날짜 줄 (참고 PNG의 "12월 9일 수요일" 위치·톤)
                 Row(
                   children: [
-                    IconButton(onPressed: () => _moveDay(-1), icon: const Icon(Icons.chevron_left_rounded)),
-                    Expanded(
-                      child: Text(dateTitle(_day),
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.titleMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                    Text(
+                      dateTitle(_day),
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        color: TossColors.ink500,
+                        letterSpacing: -0.2,
+                      ),
                     ),
-                    IconButton(
-                      onPressed: _isToday ? null : () => _moveDay(1),
-                      icon: const Icon(Icons.chevron_right_rounded),
-                    ),
+                    const Spacer(),
+                    if (!_isToday)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(99),
+                          onTap: () => setState(() {
+                            _day = _today();
+                            _wasToday = true;
+                          }),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: TossColors.blueSoft,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: const Text(
+                              '오늘',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: TossColors.blueText),
+                            ),
+                          ),
+                        ),
+                      ),
+                    _DayNavButton(icon: Icons.chevron_left_rounded, onTap: () => _moveDay(-1)),
+                    const SizedBox(width: 4),
+                    _DayNavButton(icon: Icons.chevron_right_rounded, onTap: _isToday ? null : () => _moveDay(1)),
                   ],
                 ),
                 const SizedBox(height: 8),
                 _Headline(isToday: _isToday, totals: totals),
                 if (_isToday) ...[
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 24),
                   Row(
                     children: [
                       for (final (i, s) in PetStatus.buttons.indexed) ...[
@@ -107,24 +134,32 @@ class _RecordScreenState extends State<RecordScreen> {
                     ],
                   ),
                 ],
-                const SizedBox(height: 20),
-                const Divider(height: 1),
+                const SizedBox(height: 24),
+                const Divider(height: 1, color: TossColors.divider),
                 const SizedBox(height: 8),
                 if (segs.isEmpty)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 24),
-                    child: Text(
-                      _isToday ? '버튼을 누르면 지금부터 기록이 시작돼요' : '이날은 기록이 없어요',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                    padding: const EdgeInsets.symmetric(vertical: 36),
+                    child: Column(
+                      children: [
+                        const TossGraphic(TossGraphicKind.statusSleep, size: 42),
+                        const SizedBox(height: 10),
+                        Text(
+                          _isToday ? '위 버튼을 누르면 지금부터 기록이 시작돼요' : '이날은 남긴 기록이 없어요',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: TossColors.ink500, fontSize: 14),
+                        ),
+                      ],
                     ),
                   )
                 else
                   for (final s in segs) _SegmentRow(s),
                 if (segs.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Text('줄을 누르면 시작 시간을 고치거나 지울 수 있어요',
-                      style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                  const SizedBox(height: 12),
+                  const Text(
+                    '기록을 누르면 시작 시각을 고치거나 지울 수 있어요',
+                    style: TextStyle(fontSize: 12.5, color: TossColors.ink500),
+                  ),
                 ],
               ],
             );
@@ -135,7 +170,29 @@ class _RecordScreenState extends State<RecordScreen> {
   }
 }
 
-/// "산책 중 · 32분째" + 그날 상태별 합계.
+class _DayNavButton extends StatelessWidget {
+  const _DayNavButton({required this.icon, required this.onTap});
+
+  final IconData icon;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+        color: TossColors.tileGray,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 32,
+            height: 32,
+            child: Icon(icon, size: 20, color: onTap == null ? TossColors.ink300 : TossColors.ink700),
+          ),
+        ),
+      );
+}
+
+/// 큰 상태 헤드라인 + 그날 상태별 합계 알약.
 class _Headline extends StatelessWidget {
   const _Headline({required this.isToday, required this.totals});
 
@@ -144,44 +201,58 @@ class _Headline extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final s = HomeStore.instance.status;
-    final big = theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.bold);
     final shown = [for (final p in PetStatus.values) if ((totals[p] ?? Duration.zero) > Duration.zero) p];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (isToday)
-          Text(
-            s == null ? '아직 상태가 없어요' : '지금 ${s.status.nowText} · ${durationText(DateTime.now().difference(s.since))}째',
-            style: big,
-          )
-        else
-          Text('이날의 기록', style: big),
+        Text(
+          isToday
+              ? (s == null
+                  ? '아직 오늘 상태를 고르지 않았어요'
+                  : '지금 ${s.status.nowText} · ${durationText(DateTime.now().difference(s.since))}째')
+              : '이날의 돌봄 기록',
+          style: const TextStyle(
+            fontSize: 22,
+            fontWeight: FontWeight.w700,
+            color: TossColors.ink900,
+            letterSpacing: -0.5,
+            height: 1.3,
+          ),
+        ),
         if (isToday && s != null) ...[
-          const SizedBox(height: 4),
-          Text('${clockText(s.since)}부터 · ${s.byAi ? 'AI가 판단' : '${s.byName}님이 시작'}',
-              style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
+          const SizedBox(height: 5),
+          Text(
+            '${clockText(s.since)}부터 · ${s.byAi ? 'AI 자동 기록' : '${s.byName}님이 시작'}',
+            style: const TextStyle(fontSize: 13.5, color: TossColors.ink500),
+          ),
         ],
         if (shown.isNotEmpty) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               for (final p in shown)
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
                   decoration: BoxDecoration(
-                    color: p.color.withValues(alpha: 0.13),
+                    color: TossColors.tileGray,
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(p.icon, size: 16, color: p.color),
-                      const SizedBox(width: 4),
-                      Text('${p.label} ${durationText(totals[p]!)}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                      TossGraphic(p.graphic, size: 17),
+                      const SizedBox(width: 6),
+                      Text(
+                        '${p.label} ${durationText(totals[p]!)}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: TossColors.ink700,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -193,7 +264,8 @@ class _Headline extends StatelessWidget {
   }
 }
 
-/// 상태 버튼 (지금 상태면 테두리 강조). 누르면 지금 시각부터 그 상태 시작.
+/// 참고 PNG의 '사무실 / 재택 / 오재점출 / 외근' 4칸 스쿼클 타일 그대로:
+/// 비선택은 연회색(#F2F4F6), 선택은 연블루(#EDF5FF) + 토스 블루(#3182F6) 테두리.
 class _StatusTile extends StatelessWidget {
   const _StatusTile(this.s);
   final PetStatus s;
@@ -202,12 +274,11 @@ class _StatusTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final store = HomeStore.instance;
     final current = store.status?.status == s;
-    final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: current ? s.color.withValues(alpha: 0.14) : scheme.surfaceContainerHighest.withValues(alpha: 0.6),
+      color: current ? TossColors.blueTile : TossColors.tileGray,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: BorderSide(color: current ? s.color : Colors.transparent, width: 2.5),
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: current ? TossColors.blue : Colors.transparent, width: 1.8),
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -218,12 +289,20 @@ class _StatusTile extends StatelessWidget {
                 store.setStatus(s);
               },
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          padding: const EdgeInsets.symmetric(vertical: 17),
           child: Column(
             children: [
-              Icon(s.icon, size: 32, color: s.color),
-              const SizedBox(height: 6),
-              Text(s.label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
+              TossGraphic(s.graphic, size: 34),
+              const SizedBox(height: 8),
+              Text(
+                s.label,
+                style: TextStyle(
+                  fontWeight: current ? FontWeight.w700 : FontWeight.w600,
+                  fontSize: 14.5,
+                  color: current ? TossColors.ink900 : TossColors.ink700,
+                  letterSpacing: -0.2,
+                ),
+              ),
             ],
           ),
         ),
@@ -232,45 +311,67 @@ class _StatusTile extends StatelessWidget {
   }
 }
 
-/// 타임라인 한 줄: 아이콘 · "산책 32분" · "14:47 ~ 15:19" · >
+/// 타임라인 한 줄: Toss 멀티톤 아이콘 · "산책 32분" · "14:47 ~ 15:19" · >
 class _SegmentRow extends StatelessWidget {
   const _SegmentRow(this.seg);
   final StatusSegment seg;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
     final s = seg.status;
     return InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(14),
       onTap: () => _editSheet(context, seg),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+        padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 2),
         child: Row(
           children: [
-            Icon(s.icon, color: s.color, size: 28),
+            TossGraphic(s.graphic, size: 30),
             const SizedBox(width: 14),
             Expanded(
-              child: Text.rich(
-                TextSpan(children: [
-                  TextSpan(text: '${s.label} ${durationText(seg.duration)}'),
-                  if (seg.event.byAi)
-                    TextSpan(text: '  AI', style: TextStyle(fontSize: 12, color: theme.colorScheme.primary)),
-                ]),
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      '${s.label} ${durationText(seg.duration)}',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                        color: TossColors.ink700,
+                        letterSpacing: -0.3,
+                      ),
+                    ),
+                  ),
+                  if (seg.event.byAi) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: TossColors.blueSoft,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: const Text(
+                        'AI',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: TossColors.blueText),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             Text(
               '${clockText(seg.start)} ~ ${seg.ongoing ? '지금' : clockText(seg.end)}',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 15.5,
                 fontFeatures: const [FontFeature.tabularFigures()],
-                color: seg.ongoing ? s.color : null,
-                fontWeight: seg.ongoing ? FontWeight.bold : null,
+                color: seg.ongoing ? TossColors.blue : TossColors.ink600,
+                fontWeight: seg.ongoing ? FontWeight.w700 : FontWeight.w500,
+                letterSpacing: -0.2,
               ),
             ),
             const SizedBox(width: 4),
-            Icon(Icons.chevron_right_rounded, color: theme.colorScheme.outline),
+            const Icon(Icons.chevron_right_rounded, color: TossColors.ink300, size: 22),
           ],
         ),
       ),
@@ -286,25 +387,34 @@ Future<void> _editSheet(BuildContext context, StatusSegment seg) async {
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ListTile(
-            leading: Icon(e.status.icon, color: e.status.color),
-            title: Text('${e.status.label} · ${e.time.month}/${e.time.day} ${clockText(e.time)} 시작'),
-            subtitle: Text(e.byAi ? 'AI가 판단' : '${e.byName}님이 기록'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.schedule_rounded),
-            title: const Text('시작 시간 바꾸기'),
-            onTap: () => Navigator.pop(ctx, 'time'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.delete_outline_rounded),
-            title: const Text('이 기록 지우기'),
-            onTap: () => Navigator.pop(ctx, 'delete'),
-          ),
-        ],
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: TossGraphic(e.status.graphic, size: 34),
+              title: Text(
+                '${e.status.label} · ${e.time.month}/${e.time.day} ${clockText(e.time)} 시작',
+                style: const TextStyle(fontWeight: FontWeight.w700, color: TossColors.ink900),
+              ),
+              subtitle: Text(
+                e.byAi ? 'AI가 판단' : '${e.byName}님이 기록',
+                style: const TextStyle(color: TossColors.ink500),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.schedule_rounded, color: TossColors.ink700),
+              title: const Text('시작 시간 바꾸기', style: TextStyle(fontWeight: FontWeight.w600)),
+              onTap: () => Navigator.pop(ctx, 'time'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline_rounded, color: TossColors.red),
+              title: const Text('이 기록 지우기', style: TextStyle(color: TossColors.red, fontWeight: FontWeight.w600)),
+              onTap: () => Navigator.pop(ctx, 'delete'),
+            ),
+          ],
+        ),
       ),
     ),
   );
@@ -320,7 +430,7 @@ Future<void> _editSheet(BuildContext context, StatusSegment seg) async {
   }
 }
 
-/// 홈 탭 맨 위 카드: "지금 산책 중 · 14:47부터 · 32분째". 가족·카메라 보는 사람 모두 같은 상태를 본다.
+/// 홈 탭 맨 위 상태 카드: 깔끔한 화이트 카드 + Toss 스타일 상태 일러스트.
 class StatusBanner extends StatefulWidget {
   const StatusBanner({super.key});
 
@@ -350,38 +460,61 @@ class _StatusBannerState extends State<StatusBanner> {
         listenable: HomeStore.instance,
         builder: (context, _) {
           final s = HomeStore.instance.status;
-          final scheme = Theme.of(context).colorScheme;
-          final color = s?.status.color ?? scheme.outline;
           return Container(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.14),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: color.withValues(alpha: 0.5)),
+              color: TossColors.white,
+              borderRadius: BorderRadius.circular(22),
             ),
             child: Row(
               children: [
-                CircleAvatar(
-                  radius: 26,
-                  backgroundColor: color,
-                  child: Icon(s?.status.icon ?? Icons.help_outline_rounded, color: Colors.white, size: 28),
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: s == null ? TossColors.tileGray : TossColors.blueSoft,
+                    borderRadius: BorderRadius.circular(17),
+                  ),
+                  alignment: Alignment.center,
+                  child: TossGraphic(s?.status.graphic ?? TossGraphicKind.statusSleep, size: 34),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(s == null ? '아직 상태가 없어요' : '지금 ${s.status.nowText}',
-                          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-                      if (s != null)
-                        Text(
-                          '${_sinceText(s.since)}부터 · ${durationText(DateTime.now().difference(s.since))}째'
-                          ' · ${s.byAi ? 'AI' : s.byName}',
-                          style: TextStyle(color: scheme.onSurfaceVariant),
+                      Text(
+                        s == null ? '아직 기록된 상태가 없어요' : '지금 ${s.status.nowText}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 17.5,
+                          color: TossColors.ink900,
+                          letterSpacing: -0.3,
                         ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        s == null
+                            ? '기록 탭에서 산책·집·목욕·병원을 눌러 시작해요'
+                            : '${_sinceText(s.since)}부터 · ${durationText(DateTime.now().difference(s.since))}째'
+                                ' · ${s.byAi ? 'AI' : s.byName}',
+                        style: const TextStyle(color: TossColors.ink500, fontSize: 13.5),
+                      ),
                     ],
                   ),
                 ),
+                if (s != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: TossColors.blueSoft,
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                    child: const Text(
+                      '진행 중',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: TossColors.blueText),
+                    ),
+                  ),
               ],
             ),
           );

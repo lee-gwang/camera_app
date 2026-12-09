@@ -15,10 +15,10 @@ enum Mock {
     static let toyDark = Color(red: 0.239, green: 0.561, blue: 0.788)
     static let toy2 = Color(red: 1, green: 0.82, blue: 0.4)
     static let feather = Color(red: 1, green: 0.561, blue: 0.671)
-    static let roomA = Color(red: 0.231, green: 0.184, blue: 0.29)
-    static let roomB = Color(red: 0.353, green: 0.267, blue: 0.4)
-    static let floor = Color(red: 0.165, green: 0.133, blue: 0.2)
-    static let glass = Color(red: 0.169, green: 0.129, blue: 0.278)
+    static let roomA = Color(red: 0.094, green: 0.122, blue: 0.161)
+    static let roomB = Color(red: 0.141, green: 0.176, blue: 0.231)
+    static let floor = Color(red: 0.082, green: 0.106, blue: 0.141)
+    static let glass = Color(red: 0.098, green: 0.122, blue: 0.157)
 }
 
 /// CSS @keyframes의 대표 자세들. Live Activity는 계속 움직이는 애니메이션을 못 돌리고

@@ -51,13 +51,13 @@ class CatScenePainter extends CustomPainter {
   static const w = 320.0;
   static const h = 160.0;
 
-  static const fur = Color(0xFFF4A259);
-  static const furDark = Color(0xFFD9803A);
-  static const cream = Color(0xFFFFF3E4);
-  static const pink = Color(0xFFFF9FB2);
-  static const ink = Color(0xFF2A2233);
-  static const toy = Color(0xFF7CC6FE);
-  static const toy2 = Color(0xFFFFD166);
+  static const fur = Color(0xFFFFA940);
+  static const furDark = Color(0xFFDF7E1B);
+  static const cream = Color(0xFFFFF5E6);
+  static const pink = Color(0xFFFF95A8);
+  static const ink = Color(0xFF151B24);
+  static const toy = Color(0xFF59A5FF);
+  static const toy2 = Color(0xFF3182F6);
 
   static final _paths = <String, Path>{};
   static Path _path(String d) => _paths.putIfAbsent(d, () => parseSvgPathData(d));
@@ -90,14 +90,14 @@ class CatScenePainter extends CustomPainter {
     final head = _keyframes(ms, 2400, const [0, 1080, 1560, 2400], const [0, -7, -7, 0]);
     final wiggle = _keyframes(ms, 2400, const [0, 720, 960, 1680, 2400], const [0, 0, -3, -3, 0]);
 
-    // 방 배경
+    // 방 배경 (깔끔한 토스 다크 슬레이트 톤)
     c.drawRect(
       const Rect.fromLTWH(0, 0, w, h),
       Paint()
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF5A4466), Color(0xFF3B2F4A)],
+          colors: [Color(0xFF242D3B), Color(0xFF181F29)],
         ).createShader(const Rect.fromLTWH(0, 0, w, h)),
     );
     _fill(c, 'M230,0 L300,0 L260,110 L190,110 Z', const Color.fromARGB(15, 255, 255, 255));
@@ -183,22 +183,22 @@ class CatScenePainter extends CustomPainter {
       c.drawRect(Rect.fromLTWH(0, y, w, 1), p);
     }
 
-    // 노란 감지 박스 + 라벨
+    // 토스 블루 감지 박스 + 라벨
     const box = Rect.fromLTRB(w * 0.31, h * 0.22, w * 0.75, h * 0.94);
     c.drawRRect(
-      RRect.fromRectAndRadius(box, const Radius.circular(4)),
+      RRect.fromRectAndRadius(box, const Radius.circular(6)),
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
+        ..strokeWidth = 1.6
         ..color = toy2,
     );
-    final label = _text('고양이 $confidence%', 10, ink, bold: true);
+    final label = _text('고양이 $confidence%', 10, const Color(0xFFFFFFFF), bold: true);
     final lw = label.width + 10;
     c.drawRRect(
-      RRect.fromLTRBR(box.left - 0.75, box.top - 14, box.left - 0.75 + lw, box.top, const Radius.circular(3)),
+      RRect.fromLTRBR(box.left - 0.75, box.top - 15, box.left - 0.75 + lw, box.top, const Radius.circular(4)),
       Paint()..color = toy2,
     );
-    label.paint(c, Offset(box.left + 4.25, box.top - 13));
+    label.paint(c, Offset(box.left + 4.25, box.top - 14));
 
     // OSD
     const osd = Color.fromARGB(191, 255, 255, 255);

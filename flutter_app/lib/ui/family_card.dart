@@ -6,8 +6,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../home/home_store.dart';
 import 'common.dart';
+import 'toss_design.dart';
 
-/// 홈 탭의 가족 카드: 구성원, 주인은 초대(카톡 링크·QR)·요청 수락·내보내기, 가족은 나가기, 혼자면 초대 받기.
+/// 홈 탭의 가족 카드: 구성원, 주인은 초대(카톡 링크·QR)·요청 수락·내보내기, 가족은 나가기.
 class FamilyCard extends StatelessWidget {
   const FamilyCard({super.key});
 
@@ -20,55 +21,107 @@ class FamilyCard extends StatelessWidget {
           if (!store.available) return const SizedBox.shrink();
           return Card(
             child: Padding(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
-                      const Icon(Icons.family_restroom_rounded),
+                      const TossGraphic(TossGraphicKind.familyGroup, size: 24),
                       const SizedBox(width: 8),
-                      const Expanded(child: Text('가족', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16))),
-                      Text('${store.members.length}/${HomeStore.maxMembers}명', style: theme.textTheme.bodySmall),
+                      const Expanded(
+                        child: Text(
+                          '가족',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 17,
+                            color: TossColors.ink900,
+                            letterSpacing: -0.3,
+                          ),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: TossColors.tileGray,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          '${store.members.length}/${HomeStore.maxMembers}명',
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: TossColors.ink600),
+                        ),
+                      ),
                     ],
                   ),
                   if (!store.ready)
                     Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(store.error ?? '불러오는 중…',
-                          style: TextStyle(color: store.error != null ? theme.colorScheme.error : null)),
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text(
+                        store.error ?? '불러오는 중…',
+                        style: TextStyle(color: store.error != null ? theme.colorScheme.error : TossColors.ink500),
+                      ),
                     )
                   else ...[
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 8),
                     for (final m in store.members)
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: Icon(m.isOwner ? Icons.workspace_premium_rounded : Icons.person_rounded,
-                            color: m.isOwner ? const Color(0xFFE0A100) : null),
-                        title: Text('${m.name}${m.uid == store.uid ? ' (나)' : ''}'),
-                        subtitle: Text(m.isOwner ? '주인 · 카메라 연동·가족 초대' : '가족'),
+                        leading: TossGraphic(
+                          m.isOwner ? TossGraphicKind.ownerCrown : TossGraphicKind.personAvatar,
+                          size: 34,
+                        ),
+                        title: Text(
+                          '${m.name}${m.uid == store.uid ? ' (나)' : ''}',
+                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15, color: TossColors.ink900),
+                        ),
+                        subtitle: Text(
+                          m.isOwner ? '주인 · 카메라 연동·가족 초대' : '가족',
+                          style: const TextStyle(fontSize: 12.5, color: TossColors.ink500),
+                        ),
                         trailing: store.isOwner && !m.isOwner
                             ? IconButton(
                                 tooltip: '내보내기',
-                                icon: const Icon(Icons.person_remove_rounded),
+                                icon: const Icon(Icons.person_remove_rounded, color: TossColors.ink500, size: 20),
                                 onPressed: () => _confirmRemove(context, m.uid, m.name),
                               )
                             : null,
                       ),
                     if (store.isOwner)
                       for (final r in store.requests)
-                        ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: Icon(Icons.mark_email_unread_rounded, color: theme.colorScheme.primary),
-                          title: Text("'${r.name}'님이 들어오려고 해요"),
-                          subtitle: const Text('카톡 초대 링크로 요청'),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
+                        Container(
+                          margin: const EdgeInsets.only(top: 6, bottom: 6),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: TossColors.blueSoft,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Row(
                             children: [
+                              const TossGraphic(TossGraphicKind.kakaoTalk, size: 30),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      "'${r.name}'님이 들어오려고 해요",
+                                      style: const TextStyle(fontWeight: FontWeight.w700, color: TossColors.ink900),
+                                    ),
+                                    const Text(
+                                      '카카오톡 초대 링크로 요청',
+                                      style: TextStyle(fontSize: 12, color: TossColors.ink600),
+                                    ),
+                                  ],
+                                ),
+                              ),
                               TextButton(onPressed: () => store.reject(r), child: const Text('거절')),
                               FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: TossColors.blue,
+                                  foregroundColor: TossColors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                ),
                                 onPressed: () async {
                                   final err = await store.approve(r);
                                   if (context.mounted) showToast(context, err ?? "'${r.name}'님이 가족이 됐어요");
@@ -82,8 +135,8 @@ class FamilyCard extends StatelessWidget {
                       ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.hourglass_top_rounded),
-                        title: const Text('주인 수락을 기다리는 중'),
+                        leading: const Icon(Icons.hourglass_top_rounded, color: TossColors.blue),
+                        title: const Text('주인 수락을 기다리는 중', style: TextStyle(fontWeight: FontWeight.w600)),
                         subtitle: const Text('수락되면 자동으로 들어가요'),
                         trailing: TextButton(onPressed: store.cancelRequest, child: const Text('취소')),
                       )
@@ -92,16 +145,15 @@ class FamilyCard extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(vertical: 4),
                         child: Text(store.joinNotice!, style: TextStyle(color: theme.colorScheme.error)),
                       ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
-                      runSpacing: 4,
+                      runSpacing: 8,
                       children: [
                         if (store.isOwner && store.members.length < HomeStore.maxMembers)
-                          FilledButton.icon(
+                          FilledButton(
                             onPressed: () => _chooseInvite(context),
-                            icon: const Icon(Icons.person_add_alt_1_rounded),
-                            label: const Text('가족 초대'),
+                            child: const Text('가족 초대하기'),
                           ),
                         if (store.isOwner && store.members.length == 1)
                           OutlinedButton(onPressed: () => _scanInvite(context), child: const Text('다른 가족에 들어가기')),
@@ -122,28 +174,30 @@ class FamilyCard extends StatelessWidget {
     if (err != null && context.mounted) showToast(context, err);
   }
 
-  /// 가족 초대: 카톡(공유)으로 링크 보내기 또는 QR 보여주기.
   Future<void> _chooseInvite(BuildContext context) async {
     final how = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.chat_bubble_rounded, color: Color(0xFFE5C100)),
-              title: const Text('카카오톡으로 초대'),
-              subtitle: const Text('링크를 보내요. 상대가 누르면 내가 수락해야 들어와요'),
-              onTap: () => Navigator.pop(ctx, 'link'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.qr_code_rounded),
-              title: const Text('QR로 초대'),
-              subtitle: const Text('옆에 있는 가족이 찍으면 바로 들어와요'),
-              onTap: () => Navigator.pop(ctx, 'qr'),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const TossGraphic(TossGraphicKind.kakaoTalk, size: 36),
+                title: const Text('카카오톡으로 초대', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('링크를 보내요. 상대가 누르면 내가 수락해야 들어와요'),
+                onTap: () => Navigator.pop(ctx, 'link'),
+              ),
+              ListTile(
+                leading: const TossGraphic(TossGraphicKind.qrCode, size: 36),
+                title: const Text('QR로 초대', style: TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: const Text('옆에 있는 가족이 찍으면 바로 들어와요'),
+                onTap: () => Navigator.pop(ctx, 'qr'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -163,7 +217,6 @@ class FamilyCard extends StatelessWidget {
       if (context.mounted) showToast(context, '초대 링크를 못 만들었어요 ($e)');
       return;
     }
-    // 공유 창에서 카카오톡을 고르면 된다 (문자·다른 메신저도 가능).
     await SharePlus.instance.share(ShareParams(
       text: '냥캠 가족 초대예요. 눌러서 들어와 주세요 (10분 동안만 쓸 수 있어요)\n$link',
       subject: '냥캠 가족 초대',
@@ -192,7 +245,10 @@ class FamilyCard extends StatelessWidget {
             '이미 받아 간 카메라 연결까지 확실히 끊으려면 카메라 폰에서 "새 QR"도 눌러 주세요.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('내보내기')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('내보내기', style: TextStyle(color: TossColors.red)),
+          ),
         ],
       ),
     );
@@ -207,7 +263,10 @@ class FamilyCard extends StatelessWidget {
         content: const Text('주인의 카메라·기록·달성이 이 폰에서 사라져요. 다시 들어오려면 주인에게 초대 QR을 받아야 해요.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
-          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('나가기')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('나가기', style: TextStyle(color: TossColors.red)),
+          ),
         ],
       ),
     );
@@ -248,14 +307,19 @@ class _InviteDialogState extends State<_InviteDialog> {
           Opacity(
             opacity: expired ? 0.2 : 1,
             child: Container(
-              color: Colors.white,
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16)),
               padding: const EdgeInsets.all(8),
               child: QrImageView(data: widget.link, size: 220),
             ),
           ),
           const SizedBox(height: 8),
-          Text(expired ? '만료됐어요. 닫고 다시 만들어 주세요.' : '$mm:$ss 뒤 만료',
-              style: TextStyle(color: expired ? Theme.of(context).colorScheme.error : null)),
+          Text(
+            expired ? '만료됐어요. 닫고 다시 만들어 주세요.' : '$mm:$ss 뒤 만료',
+            style: TextStyle(
+              color: expired ? Theme.of(context).colorScheme.error : TossColors.blue,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
         ],
       ),
       actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('닫기'))],

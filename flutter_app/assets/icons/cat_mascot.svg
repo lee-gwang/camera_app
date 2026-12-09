@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="fur" x1="24" y1="7" x2="24" y2="41" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFC266"/>
+      <stop offset="1" stop-color="#EE8D28"/>
+    </linearGradient>
+    <linearGradient id="muzzle" x1="24" y1="27" x2="24" y2="35" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFF7E8"/>
+      <stop offset="1" stop-color="#F5D7A8"/>
+    </linearGradient>
+  </defs>
+  <path d="M9 19L10.6 9.6C10.9 7.8 13.1 7.1 14.4 8.3L20.5 14.2H27.5L33.6 8.3C34.9 7.1 37.1 7.8 37.4 9.6L39 19C40.3 21.8 41 24.8 41 27.6C41 35.4 33.6 40.5 24 40.5C14.4 40.5 7 35.4 7 27.6C7 24.8 7.7 21.8 9 19Z" fill="url(#fur)"/>
+  <path d="M12.2 17.8L13.3 11.4L18.4 16.3L12.2 17.8Z" fill="#FFE6C2"/>
+  <path d="M35.8 17.8L34.7 11.4L29.6 16.3L35.8 17.8Z" fill="#FFE6C2"/>
+  <rect x="22.5" y="14" width="3" height="6.5" rx="1.5" fill="#DC7918"/>
+  <rect x="17.8" y="14.8" width="2.8" height="5.2" rx="1.4" fill="#DC7918"/>
+  <rect x="27.4" y="14.8" width="2.8" height="5.2" rx="1.4" fill="#DC7918"/>
+  <rect x="8.2" y="26.5" width="4.8" height="2.4" rx="1.2" fill="#DC7918"/>
+  <rect x="9" y="30.5" width="4.4" height="2.4" rx="1.2" fill="#DC7918"/>
+  <rect x="35" y="26.5" width="4.8" height="2.4" rx="1.2" fill="#DC7918"/>
+  <rect x="34.6" y="30.5" width="4.4" height="2.4" rx="1.2" fill="#DC7918"/>
+  <circle cx="17.2" cy="25.5" r="2.9" fill="#1F2733"/>
+  <circle cx="30.8" cy="25.5" r="2.9" fill="#1F2733"/>
+  <circle cx="16.3" cy="24.5" r="0.95" fill="#FFFFFF"/>
+  <circle cx="29.9" cy="24.5" r="0.95" fill="#FFFFFF"/>
+  <circle cx="20.8" cy="31.2" r="4.2" fill="url(#muzzle)"/>
+  <circle cx="27.2" cy="31.2" r="4.2" fill="url(#muzzle)"/>
+  <ellipse cx="24" cy="28.6" rx="2.4" ry="1.8" fill="#263040"/>
+</svg>

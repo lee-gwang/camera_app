@@ -13,6 +13,7 @@ import 'ui/achievement_screen.dart';
 import 'ui/camera_screen.dart';
 import 'ui/common.dart';
 import 'ui/record_screen.dart';
+import 'ui/toss_design.dart';
 import 'ui/viewer_screen.dart';
 import 'usage/usage_log.dart';
 
@@ -32,37 +33,7 @@ Future<void> main() async {
 }
 
 final _messengerKey = GlobalKey<ScaffoldMessengerState>();
-
-final _lightTheme = () {
-  final scheme = ColorScheme.fromSeed(
-    seedColor: const Color(0xFFD9A57B),
-    dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
-  ).copyWith(
-    // 진한 갈색 버튼 대신 연한 살구색.
-    primary: const Color(0xFFC9946A),
-    onPrimary: const Color(0xFFFFFFFF),
-    primaryContainer: const Color(0xFFF6E2D2),
-    onPrimaryContainer: const Color(0xFF5C3B24),
-    secondary: const Color(0xFFA8957F),
-    outline: const Color(0xFFC9BBAD),
-    outlineVariant: const Color(0xFFE6DCD2),
-    surface: const Color(0xFFFBF8F4),
-    surfaceContainerLowest: const Color(0xFFFFFFFF),
-    surfaceContainerLow: const Color(0xFFF7F2EC),
-    surfaceContainer: const Color(0xFFF3EDE6),
-    surfaceContainerHigh: const Color(0xFFEFE8E0),
-    surfaceContainerHighest: const Color(0xFFEAE2D9),
-  );
-  return ThemeData(
-    colorScheme: scheme,
-    scaffoldBackgroundColor: scheme.surface,
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: const Color(0xFFF6F1EB),
-      indicatorColor: scheme.primaryContainer,
-    ),
-    cardTheme: const CardThemeData(color: Color(0xFFFFFFFF), elevation: 0),
-  );
-}();
+final _lightTheme = buildTossTheme();
 
 bool _homeStarted = false;
 
@@ -116,7 +87,6 @@ class _CatCamAppState extends State<CatCamApp> {
         title: '냥캠',
         scaffoldMessengerKey: _messengerKey,
         debugShowCheckedModeBanner: false,
-        // 폰이 다크 모드여도 밝은 화면으로. 채도 낮은 따뜻한 색 (크림 배경 + 살구색 포인트).
         themeMode: ThemeMode.light,
         theme: _lightTheme,
         home: ListenableBuilder(
@@ -160,16 +130,9 @@ class _ViewerShellState extends State<ViewerShell> {
             const AchievementScreen(),
           ],
         ),
-        bottomNavigationBar: NavigationBar(
+        bottomNavigationBar: TossBottomNavBar(
           selectedIndex: _tab,
-          onDestinationSelected: (i) => setState(() => _tab = i),
-          destinations: const [
-            NavigationDestination(icon: Icon(Icons.videocam_outlined), selectedIcon: Icon(Icons.videocam), label: '홈'),
-            NavigationDestination(
-                icon: Icon(Icons.edit_calendar_outlined), selectedIcon: Icon(Icons.edit_calendar), label: '기록'),
-            NavigationDestination(
-                icon: Icon(Icons.military_tech_outlined), selectedIcon: Icon(Icons.military_tech), label: '달성'),
-          ],
+          onSelected: (i) => setState(() => _tab = i),
         ),
       );
 }
@@ -182,41 +145,119 @@ class RoleSelectScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+        backgroundColor: TossColors.white,
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '냥캠 🧀',
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
+                Row(
+                  children: [
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: TossColors.amberSoft,
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      alignment: Alignment.center,
+                      child: const TossGraphic(TossGraphicKind.catMascot, size: 38),
+                    ),
+                    const SizedBox(width: 14),
+                    const Text(
+                      '냥캠',
+                      style: TextStyle(
+                        fontSize: 30,
+                        fontWeight: FontWeight.w800,
+                        color: TossColors.ink900,
+                        letterSpacing: -0.7,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                const Text('이 기기를 어떻게 쓸까요?'),
-                const SizedBox(height: 16),
-                _roleCard(context, '📷 카메라로 쓰기', '집에 두는 공기계. 반려동물을 촬영해요.', DeviceRole.camera),
-                const SizedBox(height: 16),
-                _roleCard(context, '📱 보는 폰으로 쓰기', '밖에서 카메라 영상을 봐요.', DeviceRole.viewer),
+                const SizedBox(height: 18),
+                const Text(
+                  '이 기기를 어떻게 쓸까요?',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: TossColors.ink900,
+                    letterSpacing: -0.5,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  '남는 공기계는 집에 두고, 지금 쓰는 폰으로 언제든 확인해요.',
+                  style: TextStyle(fontSize: 14, color: TossColors.ink500),
+                ),
+                const SizedBox(height: 28),
+                _roleCard(
+                  graphic: TossGraphicKind.cameraDevice,
+                  title: '카메라로 쓰기',
+                  desc: '집에 두는 공기계로 반려동물을 촬영해요',
+                  role: DeviceRole.camera,
+                ),
+                const SizedBox(height: 14),
+                _roleCard(
+                  graphic: TossGraphicKind.viewerPhone,
+                  title: '보는 폰으로 쓰기',
+                  desc: '밖에서 실시간 영상과 하루 기록을 봐요',
+                  role: DeviceRole.viewer,
+                ),
               ],
             ),
           ),
         ),
       );
 
-  Widget _roleCard(BuildContext context, String title, String desc, DeviceRole role) => Card(
+  Widget _roleCard({
+    required TossGraphicKind graphic,
+    required String title,
+    required String desc,
+    required DeviceRole role,
+  }) =>
+      Material(
+        color: TossColors.tileGray,
+        borderRadius: BorderRadius.circular(22),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => onSelect(role),
           child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
+            child: Row(
               children: [
-                Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
-                const SizedBox(height: 4),
-                Text(desc),
+                Container(
+                  width: 52,
+                  height: 52,
+                  decoration: BoxDecoration(
+                    color: TossColors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  alignment: Alignment.center,
+                  child: TossGraphic(graphic, size: 36),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                          color: TossColors.ink900,
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(desc, style: const TextStyle(fontSize: 13.5, color: TossColors.ink500)),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right_rounded, color: TossColors.ink300, size: 24),
               ],
             ),
           ),

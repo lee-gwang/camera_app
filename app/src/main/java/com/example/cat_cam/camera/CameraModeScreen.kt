@@ -49,6 +49,11 @@ import com.example.cat_cam.pairing.Admission
 import com.example.cat_cam.pairing.PairingStore
 import com.example.cat_cam.pairing.ViewerMember
 import com.example.cat_cam.ui.NameDialog
+import com.example.cat_cam.ui.TossIcon
+import com.example.cat_cam.ui.TossIconKind
+import com.example.cat_cam.ui.theme.TossBlueText
+import com.example.cat_cam.ui.theme.TossGreen
+import com.example.cat_cam.ui.theme.TossRed
 import com.example.cat_cam.webrtc.CameraReply
 import com.example.cat_cam.webrtc.RejectCode
 import com.example.cat_cam.webrtc.ViewerOffer
@@ -198,7 +203,7 @@ private fun LiveCamera(modifier: Modifier = Modifier) {
             Modifier.align(Alignment.TopStart).safeDrawingPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Pill("● $cameraName", Color(0xCCD32F2F))
+            Pill("● $cameraName", Color(0xD9191F28))
             if (!cloud && ip == null) Pill("와이파이에 연결해 주세요", Color(0x99000000))
             // 지금 보고 있는 사람 이름 (연결된 사람만).
             val watchingNames = viewerStates.filterValues { it == PeerConnectionState.CONNECTED }.keys
@@ -206,7 +211,7 @@ private fun LiveCamera(modifier: Modifier = Modifier) {
                 .sorted()
             Pill(
                 when {
-                    watchingNames.isNotEmpty() -> "👀 보는 중: ${watchingNames.joinToString(", ")}"
+                    watchingNames.isNotEmpty() -> "보는 중: ${watchingNames.joinToString(", ")}"
                     viewerStates.values.any { it == PeerConnectionState.CONNECTING || it == PeerConnectionState.NEW } ->
                         "연결 중…"
                     else -> "지금 보는 사람 없음"
@@ -215,7 +220,7 @@ private fun LiveCamera(modifier: Modifier = Modifier) {
             )
             if (talkers.isNotEmpty()) {
                 val names = talkers.map { id -> members.firstOrNull { it.id == id }?.name ?: PairingStore.DEFAULT_VIEWER_NAME }
-                Pill("🔊 ${names.joinToString("님, ")}님이 말하는 중", Color(0xCC2E7D32))
+                Pill("${names.joinToString("님, ")}님이 말하는 중", Color(0xD92EB875))
             }
         }
         Column(
@@ -303,13 +308,14 @@ private fun PairingQrCard(
             color = Color.DarkGray,
         )
         Image(qr, contentDescription = "연동 QR", modifier = Modifier.size(240.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("📷 $cameraName", color = Color.Black, fontWeight = FontWeight.Bold)
-            TextButton(onClick = onRename) { Text("이름 바꾸기", color = Color(0xFF3949AB)) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TossIcon(TossIconKind.CameraDevice, size = 20.dp)
+            Text(cameraName, color = Color.Black, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onRename) { Text("이름 바꾸기", color = TossBlueText) }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onResetKey) { Text("새 QR (모두 연동 해제)", color = Color(0xFF3949AB)) }
-            TextButton(onClick = onClose) { Text("닫기", color = Color(0xFF3949AB)) }
+            TextButton(onClick = onResetKey) { Text("새 QR (모두 연동 해제)", color = TossBlueText) }
+            TextButton(onClick = onClose) { Text("닫기", color = TossBlueText) }
         }
     }
 }
@@ -349,25 +355,26 @@ private fun ViewersCard(
         }
         members.forEach { m ->
             val watching = states[m.id] == PeerConnectionState.CONNECTED
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                TossIcon(TossIconKind.PersonAvatar, size = 30.dp)
                 Column(Modifier.weight(1f)) {
-                    Text("👤 ${m.name}", color = Color.Black, fontWeight = FontWeight.Bold)
+                    Text(m.name, color = Color.Black, fontWeight = FontWeight.Bold)
                     Text(
-                        "📱 " + m.device.ifBlank { "기기 정보 없음 (앱 업데이트 전 등록)" },
+                        m.device.ifBlank { "기기 정보 없음 (앱 업데이트 전 등록)" },
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.DarkGray,
                     )
                     Text(
-                        if (watching) "● 지금 보는 중" else "○ 안 보는 중",
+                        if (watching) "● 지금 보는 중" else "○ 대기 중",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (watching) Color(0xFF2E7D32) else Color.Gray,
+                        color = if (watching) TossGreen else Color.Gray,
                     )
                 }
-                TextButton(onClick = { confirm = m }) { Text("등록 해제", color = Color(0xFFD32F2F)) }
+                TextButton(onClick = { confirm = m }) { Text("등록 해제", color = TossRed) }
             }
         }
         TextButton(onClick = onClose, modifier = Modifier.align(Alignment.End)) {
-            Text("닫기", color = Color(0xFF3949AB))
+            Text("닫기", color = TossBlueText)
         }
     }
     confirm?.let { m ->

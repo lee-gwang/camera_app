@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
+  <defs>
+    <linearGradient id="tub" x1="24" y1="22" x2="24" y2="39" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#70B8FF"/>
+      <stop offset="1" stop-color="#3182F6"/>
+    </linearGradient>
+    <linearGradient id="foam" x1="24" y1="11" x2="24" y2="24" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#EFF7FF"/>
+      <stop offset="1" stop-color="#BFE0FF"/>
+    </linearGradient>
+  </defs>
+  <circle cx="27.5" cy="11.2" r="2.6" fill="url(#foam)"/>
+  <circle cx="33.2" cy="15.2" r="1.8" fill="url(#foam)"/>
+  <circle cx="19.5" cy="19.5" r="5.6" fill="url(#foam)"/>
+  <circle cx="26.8" cy="20.5" r="4.5" fill="url(#foam)"/>
+  <circle cx="14.2" cy="21.5" r="3.6" fill="url(#foam)"/>
+  <circle cx="32.2" cy="21.8" r="3.2" fill="url(#foam)"/>
+  <path d="M9.5 25H38.5L36.4 33.8C35.5 37.2 32.5 39.5 29 39.5H19C15.5 39.5 12.5 37.2 11.6 33.8L9.5 25Z" fill="url(#tub)"/>
+  <rect x="7" y="22.2" width="34" height="4.4" rx="2.2" fill="#5AA7FF"/>
+  <rect x="14.5" y="38.2" width="3.6" height="3.6" rx="1.8" fill="#2563EB"/>
+  <rect x="29.9" y="38.2" width="3.6" height="3.6" rx="1.8" fill="#2563EB"/>
+</svg>

@@ -31,16 +31,23 @@ Future<String?> showNameDialog(BuildContext context, {required String title, req
 
 /// 카메라 화면 위에 띄우는 둥근 글씨 표시.
 class Pill extends StatelessWidget {
-  const Pill(this.text, this.background, {super.key});
+  const Pill(this.text, this.background, {super.key, this.leading});
 
   final String text;
   final Color background;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(color: background, borderRadius: BorderRadius.circular(50)),
-        child: Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (leading != null) ...[leading!, const SizedBox(width: 6)],
+            Text(text, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13)),
+          ],
+        ),
       );
 }
 

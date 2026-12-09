@@ -7,28 +7,109 @@
 <meta property="og:title" content="냥캠 가족 초대">
 <meta property="og:description" content="눌러서 냥캠 앱에서 가족으로 들어오세요 (10분 동안만 쓸 수 있어요)">
 <style>
-  body { margin: 0; font-family: -apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
-         background: #FBF8F4; color: #3A2E25; display: flex; min-height: 100vh; align-items: center; justify-content: center; }
-  main { max-width: 360px; padding: 32px 24px; text-align: center; }
-  h1 { font-size: 24px; margin: 8px 0 12px; }
-  p { color: #7A6B5F; line-height: 1.6; margin: 0 0 24px; }
-  a.btn { display: block; padding: 16px; border-radius: 16px; background: #C9946A; color: #fff;
-          font-weight: 700; font-size: 17px; text-decoration: none; }
-  small { display: block; margin-top: 20px; color: #A8957F; line-height: 1.6; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    background: #F5F6F8;
+    color: #191F28;
+    display: flex;
+    min-height: 100vh;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  main {
+    width: 100%;
+    max-width: 360px;
+    background: #FFFFFF;
+    border-radius: 28px;
+    padding: 36px 26px 30px;
+    text-align: center;
+    box-shadow: 0 8px 28px rgba(25, 31, 40, 0.05);
+  }
+  .badge {
+    width: 72px;
+    height: 72px;
+    margin: 0 auto 16px;
+    border-radius: 24px;
+    background: #FFF4E5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  h1 {
+    font-size: 23px;
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    margin: 0 0 10px;
+    color: #191F28;
+  }
+  p {
+    color: #4E5968;
+    font-size: 15px;
+    line-height: 1.55;
+    margin: 0 0 26px;
+    letter-spacing: -0.2px;
+  }
+  a.btn {
+    display: block;
+    padding: 16px;
+    border-radius: 16px;
+    background: #3182F6;
+    color: #FFFFFF;
+    font-weight: 700;
+    font-size: 16px;
+    letter-spacing: -0.2px;
+    text-decoration: none;
+  }
+  a.btn:active { background: #1B64DA; }
+  small {
+    display: block;
+    margin-top: 18px;
+    color: #8B95A1;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
 </style>
 </head>
 <body>
 <main>
-  <div style="font-size:48px">🐱</div>
+  <div class="badge">
+    <svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <linearGradient id="fur" x1="24" y1="7" x2="24" y2="41" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#FFC266"/>
+          <stop offset="1" stop-color="#EE8D28"/>
+        </linearGradient>
+        <linearGradient id="muzzle" x1="24" y1="27" x2="24" y2="35" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stop-color="#FFF7E8"/>
+          <stop offset="1" stop-color="#F5D7A8"/>
+        </linearGradient>
+      </defs>
+      <path d="M9 19L10.6 9.6C10.9 7.8 13.1 7.1 14.4 8.3L20.5 14.2H27.5L33.6 8.3C34.9 7.1 37.1 7.8 37.4 9.6L39 19C40.3 21.8 41 24.8 41 27.6C41 35.4 33.6 40.5 24 40.5C14.4 40.5 7 35.4 7 27.6C7 24.8 7.7 21.8 9 19Z" fill="url(#fur)"/>
+      <path d="M12.2 17.8L13.3 11.4L18.4 16.3L12.2 17.8Z" fill="#FFE6C2"/>
+      <path d="M35.8 17.8L34.7 11.4L29.6 16.3L35.8 17.8Z" fill="#FFE6C2"/>
+      <rect x="22.5" y="14" width="3" height="6.5" rx="1.5" fill="#DC7918"/>
+      <rect x="17.8" y="14.8" width="2.8" height="5.2" rx="1.4" fill="#DC7918"/>
+      <rect x="27.4" y="14.8" width="2.8" height="5.2" rx="1.4" fill="#DC7918"/>
+      <circle cx="17.2" cy="25.5" r="2.9" fill="#1F2733"/>
+      <circle cx="30.8" cy="25.5" r="2.9" fill="#1F2733"/>
+      <circle cx="16.3" cy="24.5" r="0.95" fill="#FFFFFF"/>
+      <circle cx="29.9" cy="24.5" r="0.95" fill="#FFFFFF"/>
+      <circle cx="20.8" cy="31.2" r="4.2" fill="url(#muzzle)"/>
+      <circle cx="27.2" cy="31.2" r="4.2" fill="url(#muzzle)"/>
+      <ellipse cx="24" cy="28.6" rx="2.4" ry="1.8" fill="#263040"/>
+    </svg>
+  </div>
   <h1>냥캠 가족 초대</h1>
-  <p>아래 버튼을 누르면 냥캠 앱이 열려요.<br>주인이 수락하면 가족으로 들어가요.</p>
+  <p>아래 버튼을 누르면 냥캠 앱이 열려요.<br>주인이 수락하면 바로 가족으로 연결돼요.</p>
   <a class="btn" id="open" href="#">냥캠 앱에서 열기</a>
-  <small>앱이 안 열리면 냥캠 앱을 먼저 설치한 뒤 이 링크를 다시 눌러 주세요.<br>초대 링크는 10분 동안만 쓸 수 있어요.</small>
+  <small>앱이 열리지 않으면 냥캠을 먼저 설치한 뒤 다시 눌러 주세요.<br>초대 링크는 10분 동안 유효해요.</small>
 </main>
 <script>
-  // 카카오톡 같은 앱 안 브라우저는 https 링크로 앱을 바로 못 여는 경우가 있어서, 앱 전용 주소로 한 번 더 연다.
   var q = location.search.replace(/^\?/, '');
-  if (q) q += '&link=1'; // 링크로 들어온 것 → 앱에서 주인 수락을 거친다
+  if (q) q += '&link=1';
   var ua = navigator.userAgent;
   var url = /Android/i.test(ua)
     ? 'intent://join?' + q + '#Intent;scheme=catcam;package=com.example.cat_cam;end'

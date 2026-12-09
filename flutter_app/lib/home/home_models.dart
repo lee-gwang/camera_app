@@ -1,23 +1,26 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../ui/toss_design.dart';
+
 /// 반려동물의 지금 상태. 버튼을 누르면 그 시각부터 이 상태가 시작되고, 다음 상태를 누를 때 끝난다.
 /// 가족 모두에게 같은 상태가 보인다.
 ///
 /// [manual]: 사람이 버튼으로 고르는 상태. 나머지(놀기·잠)는 나중에 AI가 카메라를 보고 정한다
 /// (사람이 따로 안 누르고 집에 있을 때 고양이가 뭘 하는지는 사람이 체크할 수 없으니까).
 enum PetStatus {
-  walk('산책', '산책 중', Icons.directions_walk_rounded, Color(0xFF7FB08A)),
-  hospital('병원', '병원에 있어요', Icons.local_hospital_rounded, Color(0xFFD98F8F)),
-  bath('목욕', '목욕 중', Icons.bathtub_rounded, Color(0xFF86A9CC)),
-  home('집', '집에 있어요', Icons.home_rounded, Color(0xFFDDA877)),
-  play('놀기', '집에서 노는 중', Icons.toys_rounded, Color(0xFFD4B565), manual: false),
-  sleep('잠', '자는 중', Icons.bedtime_rounded, Color(0xFF9F98D2), manual: false);
+  walk('산책', '산책 중', Icons.directions_walk_rounded, Color(0xFF2EB875), TossGraphicKind.statusWalk),
+  home('집', '집에 있어요', Icons.home_rounded, Color(0xFFF05650), TossGraphicKind.statusHome),
+  bath('목욕', '목욕 중', Icons.bathtub_rounded, Color(0xFF3182F6), TossGraphicKind.statusBath),
+  hospital('병원', '병원에 있어요', Icons.local_hospital_rounded, Color(0xFFF04452), TossGraphicKind.statusHospital),
+  play('놀기', '집에서 노는 중', Icons.toys_rounded, Color(0xFFFF9F2E), TossGraphicKind.statusPlay, manual: false),
+  sleep('잠', '자는 중', Icons.bedtime_rounded, Color(0xFF6B7CFF), TossGraphicKind.statusSleep, manual: false);
 
-  const PetStatus(this.label, this.nowText, this.icon, this.color, {this.manual = true});
+  const PetStatus(this.label, this.nowText, this.icon, this.color, this.graphic, {this.manual = true});
   final String label;
   final String nowText;
   final IconData icon;
   final Color color;
+  final TossGraphicKind graphic;
   final bool manual;
 
   static List<PetStatus> get buttons => values.where((s) => s.manual).toList();

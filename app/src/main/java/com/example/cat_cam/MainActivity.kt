@@ -57,7 +57,11 @@ import com.example.cat_cam.data.relativeTimeText
 import com.example.cat_cam.live.CatLiveUpdateNotifier
 import com.example.cat_cam.live.FloatingCatService
 import com.example.cat_cam.ui.AnimatedCatScene
+import com.example.cat_cam.ui.TossIcon
+import com.example.cat_cam.ui.TossIconKind
 import com.example.cat_cam.ui.theme.Cat_camTheme
+import com.example.cat_cam.ui.theme.TossTileGray
+import com.example.cat_cam.ui.theme.TossWhite
 import com.example.cat_cam.usage.UsageLog
 import com.example.cat_cam.viewer.LiveViewCard
 import com.example.cat_cam.widget.CatCamWidgetReceiver
@@ -125,7 +129,10 @@ private fun FloatingCatCard() {
     }
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("🐱 떠다니는 치즈", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TossIcon(TossIconKind.FloatingPip, size = 24.dp)
+                Text("떠다니는 치즈", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            }
             Text(
                 "다른 앱을 쓰는 동안에도 치즈 캠 창이 화면 위를 돌아다녀요. " +
                     "끌어서 옮기고, 탭하면 앱이 열리고, 길게 누르면 꺼져요.",
@@ -147,22 +154,32 @@ private fun FloatingCatCard() {
 @Composable
 fun RoleSelectScreen(onSelect: (DeviceRole) -> Unit, modifier: Modifier = Modifier) {
     Column(
-        modifier.fillMaxSize().padding(24.dp),
+        modifier.fillMaxSize().background(TossWhite).padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
-        Text("냥캠 🧀", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TossIcon(TossIconKind.CatMascot, size = 38.dp)
+            Text("냥캠", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        }
         Text("이 기기를 어떻게 쓸까요?")
-        RoleCard("📷 카메라로 쓰기", "집에 두는 공기계. 반려동물을 촬영해요.") { onSelect(DeviceRole.CAMERA) }
-        RoleCard("📱 보는 폰으로 쓰기", "밖에서 카메라 영상을 봐요.") { onSelect(DeviceRole.VIEWER) }
+        RoleCard(TossIconKind.CameraDevice, "카메라로 쓰기", "집에 두는 공기계. 반려동물을 촬영해요.") { onSelect(DeviceRole.CAMERA) }
+        RoleCard(TossIconKind.ViewerPhone, "보는 폰으로 쓰기", "밖에서 카메라 영상을 봐요.") { onSelect(DeviceRole.VIEWER) }
     }
 }
 
 @Composable
-private fun RoleCard(title: String, desc: String, onClick: () -> Unit) {
+private fun RoleCard(icon: TossIconKind, title: String, desc: String, onClick: () -> Unit) {
     Card(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text(desc, style = MaterialTheme.typography.bodyMedium)
+        Row(
+            Modifier.padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            TossIcon(icon, size = 36.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(desc, style = MaterialTheme.typography.bodyMedium)
+            }
         }
     }
 }
@@ -188,7 +205,10 @@ fun CatCamScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("냥캠 🧀", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            TossIcon(TossIconKind.CatMascot, size = 32.dp)
+            Text("냥캠", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        }
 
         LiveViewCard()
 
@@ -198,12 +218,11 @@ fun CatCamScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
                     Modifier
                         .fillMaxWidth()
                         .aspectRatio(2f / 1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFFFFB238)),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(TossTileGray),
                     contentAlignment = Alignment.Center,
                 ) {
                     when {
-                        // 감지 중일 땐 목업처럼 실시간으로 움직이는 고양이 장면을 보여준다.
                         status.detected -> AnimatedCatScene(
                             modifier = Modifier.fillMaxSize(),
                             confidence = status.confidence,
@@ -216,11 +235,14 @@ fun CatCamScreen(onChangeRole: () -> Unit, modifier: Modifier = Modifier) {
                         else -> Text("아직 스냅샷이 없어요")
                     }
                 }
-                Text(
-                    if (status.detected) "🐱 치즈 감지 중 (${status.cameraName})" else "💤 자리 비움",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TossIcon(if (status.detected) TossIconKind.CatMascot else TossIconKind.SleepMoon, size = 24.dp)
+                    Text(
+                        if (status.detected) "치즈 감지 중 (${status.cameraName})" else "자리 비움",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
                 Text("마지막 목격: ${relativeTimeText(status.lastSeenMillis)}")
             }
         }

@@ -58,6 +58,13 @@ import com.example.cat_cam.pairing.PairingStore
 import com.example.cat_cam.pairing.Qr
 import com.example.cat_cam.pairing.SavedCamera
 import com.example.cat_cam.ui.NameDialog
+import com.example.cat_cam.ui.TossIcon
+import com.example.cat_cam.ui.TossIconKind
+import com.example.cat_cam.ui.theme.TossBlueSoft
+import com.example.cat_cam.ui.theme.TossBlueText
+import com.example.cat_cam.ui.theme.TossInk500
+import com.example.cat_cam.ui.theme.TossRed
+import com.example.cat_cam.ui.theme.TossTileGray
 import com.example.cat_cam.usage.UsageLog
 import com.example.cat_cam.webrtc.CameraOfflineException
 import com.example.cat_cam.webrtc.CloudSignaling
@@ -104,9 +111,13 @@ fun LiveViewCard(modifier: Modifier = Modifier) {
 
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("📡 실시간 보기", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = { editingMyName = true }) { Text("👤 $myName") }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TossIcon(TossIconKind.LiveStream, size = 22.dp)
+                Text("실시간 보기", fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = { editingMyName = true }) {
+                    TossIcon(TossIconKind.PersonAvatar, size = 18.dp)
+                    Text("  $myName")
+                }
             }
             if (cameras.isEmpty()) {
                 Text("아직 연동된 카메라가 없어요. 카메라 폰 화면의 QR을 찍어주세요.")
@@ -224,8 +235,8 @@ private fun PairedCameraView(saved: SavedCamera) {
                 session.finish()
                 if (it is CancellationException) return@onFailure // 직접 끊음 (홈으로 나감 등)
                 status = when {
-                    it is SecurityException -> "🔒 ${it.message}"
-                    it is ViewerRejectedException -> "🚫 ${it.message}"
+                    it is SecurityException -> "인증 오류: ${it.message}"
+                    it is ViewerRejectedException -> "접속 제한: ${it.message}"
                     it is CameraOfflineException -> it.message.orEmpty() +
                         " (카메라에서 '새 QR'을 눌렀다면 QR을 다시 찍어주세요)"
                     cloud -> "인터넷 연결을 확인해 주세요. (${it.message})"
@@ -254,9 +265,10 @@ private fun PairedCameraView(saved: SavedCamera) {
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TossIcon(TossIconKind.CameraDevice, size = 22.dp)
         Column(Modifier.weight(1f)) {
-            Text("📷 ${saved.displayName}", fontWeight = FontWeight.Bold)
+            Text(saved.displayName, fontWeight = FontWeight.Bold)
             if (saved.alias != null && saved.alias != saved.info.name) {
                 Text("카메라 이름: ${saved.info.name}", style = MaterialTheme.typography.bodySmall)
             }
@@ -351,14 +363,19 @@ private fun TalkButton(enabled: Boolean, onTalking: (Boolean) -> Unit) {
         onDispose { if (talking) { talking = false; currentOnTalking(false) } }
     }
     val bg = when {
-        !enabled -> Color(0xFFBDBDBD)
-        talking -> Color(0xFFD32F2F)
-        else -> MaterialTheme.colorScheme.primary
+        !enabled -> TossTileGray
+        talking -> TossRed
+        else -> TossBlueSoft
+    }
+    val fg = when {
+        !enabled -> TossInk500
+        talking -> Color.White
+        else -> TossBlueText
     }
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(14.dp))
             .background(bg)
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
@@ -384,11 +401,11 @@ private fun TalkButton(enabled: Boolean, onTalking: (Boolean) -> Unit) {
     ) {
         Text(
             when {
-                !enabled -> "🎤 연결되면 말할 수 있어요"
-                talking -> "🔴 말하는 중… (떼면 꺼져요)"
-                else -> "🎤 누르고 있는 동안 말하기"
+                !enabled -> "연결되면 말할 수 있어요"
+                talking -> "말하는 중… (떼면 꺼져요)"
+                else -> "누르고 있는 동안 말하기"
             },
-            color = Color.White,
+            color = fg,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
         )
