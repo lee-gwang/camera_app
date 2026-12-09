@@ -1,0 +1,75 @@
+rules_version = '2';
+
+// 냥캠 시그널링용 최소 규칙 (docs/PROTOCOL.md "4. 외부망 시그널링").
+// - 방 문서 ID = sha256("<카메라ID>:<비밀키>") → 비밀키를 아는 기기만 방을 찾을 수 있다.
+// - 목록 조회(list)는 막아서 아무도 전체 방을 훑어볼 수 없다.
+// - 정해진 필드·크기만 쓸 수 있다. 삭제 불가.
+// - rooms/{room}/viewers/{viewer}: 보는 사람마다 하나 (offer/answer + 별명).
+// - usage/{uid}/days/{day}: 로그인한 본인 uid 문서만 읽기·쓰기 (사용량 기록).
+// - 그 밖의 모든 경로는 읽기·쓰기 금지.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /rooms/{room} {
+      function isRoomId() {
+        return room.matches('^[0-9a-f]{64}$');
+      }
+
+      function smallString(field, max) {
+        return !(field in request.resource.data)
+          || (request.resource.data[field] is string && request.resource.data[field].size() <= max);
+      }
+
+      function validRoom() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['offer', 'offerId', 'at', 'answer', 'answerFor'])
+          && smallString('offer', 20000)
+          && smallString('answer', 20000)
+          && smallString('offerId', 64)
+          && smallString('answerFor', 64)
+          && (!('at' in d) || d.at is int);
+      }
+
+      allow get: if isRoomId();
+      allow create, update: if isRoomId() && validRoom();
+      allow list, delete: if false;
+
+      // 보는 사람마다 하나씩 쓰는 자리 (최대 3명은 카메라 앱이 거절해서 지킨다).
+      // 방 ID(비밀키에서 나옴)를 아는 기기만 경로를 알 수 있어서, 이 방 안의 목록 조회(list)는
+      // 카메라가 보는 사람들의 offer를 한 번에 구독하는 데 쓴다.
+      match /viewers/{viewer} {
+        function isViewerId() {
+          return viewer.matches('^[0-9A-Za-z-]{8,64}$');
+        }
+
+        function validViewer() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['name', 'device', 'offer', 'offerId', 'at', 'answer', 'answerFor', 'cameraName', 'error'])
+            && smallString('name', 40)
+            && smallString('device', 60)
+            && smallString('offer', 20000)
+            && smallString('answer', 20000)
+            && smallString('offerId', 64)
+            && smallString('answerFor', 64)
+            && smallString('cameraName', 40)
+            && smallString('error', 32)
+            && (!('at' in d) || d.at is int);
+        }
+
+        allow get: if isRoomId() && isViewerId();
+        allow list: if isRoomId();
+        allow create, update: if isRoomId() && isViewerId() && validViewer();
+        allow delete: if false;
+      }
+    }
+
+    // 사용자별 하루 사용량 (익명 로그인 uid 본인 문서만). 대시보드는 콘솔 소유자 권한으로 읽는다.
+    match /usage/{uid}/days/{day} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

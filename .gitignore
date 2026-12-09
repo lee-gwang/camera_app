@@ -1,0 +1,36 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+.kotlin
+
+# iOS (XcodeGen 생성물)
+ios/CatCam.xcodeproj/
+ios/CatCam/Info.plist
+ios/build.log
+xcuserdata/
+ios/CatCamWidgets/Info.plist
+
+# 키·설정 (로컬 local.env 한 곳에 모음, 절대 커밋 금지)
+local.env
+*.env
+app/google-services.json
+ios/CatCam/GoogleService-Info.plist
+flutter_app/android/ci/
+*.keystore
+*.jks
+*.p8
+
+TODO.md

@@ -1,0 +1,115 @@
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// 위젯·잠금화면·떠다니는 고양이처럼 Flutter로 못 만드는 기능을 부르는 통로.
+/// 안드로이드: android/app/src/main/kotlin/.../NativeBridge.kt, iOS: ios/Runner/NativeBridge.swift.
+abstract final class NativeBridge {
+  static const _ch = MethodChannel('catcam/native');
+
+  static Future<T?> _call<T>(String method, [Object? args]) async {
+    try {
+      return await _ch.invokeMethod<T>(method, args);
+    } on MissingPluginException {
+      return null;
+    } catch (e) {
+      debugPrint('NativeBridge.$method failed: $e');
+      return null;
+    }
+  }
+
+  // ---- 공통 ----
+
+  /// WebRTC가 오디오를 쓰는 중인지 (iOS: 무음 재생이 오디오 설정을 덮어쓰지 않게).
+  static void setRtcAudioInUse(bool inUse) {
+    if (Platform.isIOS) _call<void>('setRtcAudioInUse', inUse);
+  }
+
+  // ---- 안드로이드: 감지 상태·위젯·Live Update·떠다니는 고양이 ----
+
+  static Future<CatStatus> status() async {
+    final m = await _call<Map<Object?, Object?>>('status');
+    return CatStatus.fromMap(m ?? const {});
+  }
+
+  /// 테스트 버튼: 가짜 감지 (안드로이드는 FakeSnapshot으로 스냅샷도 만든다).
+  static Future<void> reportDetection(bool detected) => _call<void>('reportDetection', detected);
+
+  static Future<void> setLiveUpdateEnabled(bool on) => _call<void>('setLiveUpdateEnabled', on);
+
+  /// Android 16+ Live Update(상태 표시줄 칩)를 쓸 수 있는지. 아니면 설정으로 보낸다.
+  static Future<bool> canPostPromoted() async => await _call<bool>('canPostPromoted') ?? true;
+
+  static Future<void> openNotificationSettings() => _call<void>('openNotificationSettings');
+
+  static Future<void> requestNotificationPermission() => _call<void>('requestNotificationPermission');
+
+  static Future<void> pinWidget() => _call<void>('pinWidget');
+
+  static Future<bool> floatingCatRunning() async => await _call<bool>('floatingCatRunning') ?? false;
+
+  /// 다른 앱 위 표시 권한이 없으면 설정 화면을 연다 (돌아오면 다시 눌러야 한다).
+  static Future<bool> startFloatingCat() async => await _call<bool>('startFloatingCat') ?? false;
+
+  static Future<void> stopFloatingCat() => _call<void>('stopFloatingCat');
+
+  // ---- iOS: Live Activity·PIP ----
+
+  static Future<bool> liveActivityRunning() async => await _call<bool>('liveActivityRunning') ?? false;
+
+  /// 성공하면 null, 아니면 사람이 읽을 안내 문구.
+  static Future<String?> startLiveActivity() => _call<String>('startLiveActivity');
+
+  static Future<void> toggleLiveActivityNap() => _call<void>('toggleLiveActivityNap');
+
+  static Future<void> stopLiveActivity() => _call<void>('stopLiveActivity');
+
+  /// PIP 창 켜기/끄기. 사람이 읽을 안내 문구(없으면 null).
+  static Future<String?> togglePip() => _call<String>('togglePip');
+
+  static Future<bool> pipActive() async => await _call<bool>('pipActive') ?? false;
+}
+
+/// 위젯·알림·앱 화면이 함께 보는 고양이 감지 상태 (안드로이드 CatStatusStore).
+class CatStatus {
+  const CatStatus({
+    this.detected = false,
+    this.lastSeenMillis = 0,
+    this.cameraName = '거실',
+    this.confidence = 0,
+    this.liveUpdateEnabled = true,
+    this.snapshotPath,
+    this.snapshotVersion = 0,
+  });
+
+  factory CatStatus.fromMap(Map<Object?, Object?> m) => CatStatus(
+        detected: m['detected'] == true,
+        lastSeenMillis: (m['lastSeenMillis'] as num?)?.toInt() ?? 0,
+        cameraName: (m['cameraName'] as String?) ?? '거실',
+        confidence: (m['confidence'] as num?)?.toInt() ?? 0,
+        liveUpdateEnabled: m['liveUpdateEnabled'] != false,
+        snapshotPath: m['snapshotPath'] as String?,
+        snapshotVersion: (m['snapshotVersion'] as num?)?.toInt() ?? 0,
+      );
+
+  final bool detected;
+  final int lastSeenMillis;
+  final String cameraName;
+  final int confidence;
+  final bool liveUpdateEnabled;
+  final String? snapshotPath;
+  final int snapshotVersion;
+}
+
+/// "방금 전", "3분 전" 같은 상대 시간.
+String relativeTimeText(int millis) {
+  if (millis <= 0) return '기록 없음';
+  final t = DateTime.fromMillisecondsSinceEpoch(millis);
+  final d = DateTime.now().difference(t);
+  if (d.inMinutes < 1) return '방금 전';
+  if (d.inHours < 1) return '${d.inMinutes}분 전';
+  if (d.inDays < 1) return '${d.inHours}시간 전';
+  final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  return '${t.month}/${t.day} ${t.hour < 12 ? '오전' : '오후'} $h:${t.minute.toString().padLeft(2, '0')}';
+}

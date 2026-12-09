@@ -1,0 +1,78 @@
+# XcodeGen 설정. Mac에서 `brew install xcodegen && xcodegen generate` 하면 CatCam.xcodeproj가 만들어진다.
+# (xcodeproj는 생성물이라 git에 안 올린다 — GitHub Actions도 매번 이걸로 만든다)
+name: CatCam
+options:
+  bundleIdPrefix: com.leegwang
+  deploymentTarget:
+    iOS: "16.2" # Live Activity(ActivityContent) 최소 버전
+packages:
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    exactVersion: 158.0.0
+  # 외부망 시그널링(Firestore). CatCam/GoogleService-Info.plist가 있을 때만 켜진다.
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: 12.0.0
+targets:
+  CatCam:
+    type: application
+    platform: iOS
+    sources: [CatCam, Shared]
+    dependencies:
+      - target: CatCamWidgets
+      - package: WebRTC
+      - package: Firebase
+        product: FirebaseFirestore
+      - package: Firebase
+        product: FirebaseCore
+      - package: Firebase
+        product: FirebaseAuth
+    scheme: {}
+    info:
+      path: CatCam/Info.plist
+      properties:
+        CFBundleDisplayName: 냥캠
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSCameraUsageDescription: 반려동물을 촬영하거나 카메라 폰의 연동 QR을 찍을 때 카메라를 사용해요.
+        NSMicrophoneUsageDescription: 보는 폰에서 버튼을 누르고 말하면 카메라 폰 스피커로 목소리를 전해요. 카메라 폰도 소리를 틀 때 아이폰 음성 처리 때문에 마이크 권한이 필요해요.
+        NSLocalNetworkUsageDescription: 같은 와이파이의 냥캠 카메라·뷰어와 영상을 주고받아요.
+        # 표준 암호화(WebRTC DTLS-SRTP)만 사용 → 빌드마다 수출 규정 질문 생략
+        ITSAppUsesNonExemptEncryption: false
+        # 잠금화면·다이나믹 아일랜드 Live Activity
+        NSSupportsLiveActivities: true
+        # 라이브 액티비티 프레임 애니메이션: 앱을 닫아도 1초마다 다음 컷을 보내려고 무음 오디오로 깨어 있음 (테스트용)
+        UIBackgroundModes: [audio]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.leegwang.catcam.pair
+            CFBundleURLSchemes: [catcam]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.leegwang.catcam
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+
+  # 잠금화면·다이나믹 아일랜드 Live Activity (목업 카드). 앱 안에 PlugIns/로 같이 들어간다.
+  CatCamWidgets:
+    type: app-extension
+    platform: iOS
+    sources: [CatCamWidgets, Shared]
+    info:
+      path: CatCamWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: 냥캠
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.leegwang.catcam.widgets
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES

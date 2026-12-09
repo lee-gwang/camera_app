@@ -1,0 +1,97 @@
+import Flutter
+import Foundation
+
+/// Flutter 화면 ↔ Flutter로 못 만드는 iOS 기능(Live Activity, PIP)을 잇는 통로.
+/// Dart 쪽은 lib/native/native_bridge.dart.
+@MainActor
+enum NativeBridge {
+    static func register(with registry: FlutterPluginRegistry) {
+        guard let registrar = registry.registrar(forPlugin: "CatCamNative") else { return }
+        registrar.register(PipPreviewFactory(), withId: "catcam/pip-preview")
+        let channel = FlutterMethodChannel(name: "catcam/native", binaryMessenger: registrar.messenger())
+        channel.setMethodCallHandler { call, result in
+            Task { @MainActor in handle(call, result) }
+        }
+    }
+
+    private static func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
+        switch call.method {
+        case "setRtcAudioInUse":
+            RtcAudio.set(call.arguments as? Bool ?? false)
+            result(nil)
+        case "liveActivityRunning":
+            result(CatLiveActivityDemo.shared.running)
+        case "startLiveActivity":
+            Task { @MainActor in result(await CatLiveActivityDemo.shared.start()) }
+        case "toggleLiveActivityNap":
+            CatLiveActivityDemo.shared.toggleNap()
+            result(nil)
+        case "stopLiveActivity":
+            Task { @MainActor in
+                await CatLiveActivityDemo.shared.stop()
+                result(nil)
+            }
+        case "togglePip":
+            result(FloatingCat.shared.toggle())
+        case "pipActive":
+            result(FloatingCat.shared.active)
+        default:
+            result(FlutterMethodNotImplemented)
+        }
+    }
+}
+
+/// 예전 네이티브 앱(SwiftUI)에서 업데이트한 경우: 역할·카메라 ID·비밀키·연동 목록을
+/// Flutter shared_preferences 형식("flutter." 접두사, 목록은 JSON 문자열)으로 한 번 옮긴다.
+/// 키 이름·형식은 lib/pairing/pairing_store.dart와 같다.
+enum NativePrefsMigration {
+    private static let done = "flutter.native_migrated_v1"
+
+    static func run() {
+        let d = UserDefaults.standard
+        guard !d.bool(forKey: done) else { return }
+        for key in ["role", "camera_id", "camera_secret", "camera_name", "selected_camera", "viewer_id", "viewer_name"] {
+            if let v = d.string(forKey: key) { d.set(v, forKey: "flutter.\(key)") }
+        }
+        if let blocked = d.stringArray(forKey: "camera_blocked") {
+            d.set(blocked, forKey: "flutter.camera_blocked")
+        }
+        // 예전 iOS: [{"info":{"id","key","host","name"},"alias"}] (JSON Data) → [{"uri","alias"}] (JSON 문자열)
+        if let data = d.data(forKey: "cameras"),
+           let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            let converted: [[String: String]] = list.compactMap { item in
+                guard let info = item["info"] as? [String: Any],
+                      let id = info["id"] as? String, let key = info["key"] as? String else { return nil }
+                return [
+                    "uri": pairUri(id: id, key: key, host: info["host"] as? String ?? "", name: info["name"] as? String ?? ""),
+                    "alias": item["alias"] as? String ?? "",
+                ]
+            }
+            if let json = try? JSONSerialization.data(withJSONObject: converted) {
+                d.set(String(decoding: json, as: UTF8.self), forKey: "flutter.cameras")
+            }
+        }
+        // 예전 iOS: [{"id","name","device"?}] (JSON Data) → 같은 모양의 JSON 문자열
+        if let data = d.data(forKey: "camera_members"),
+           let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] {
+            let converted: [[String: String]] = list.compactMap { m in
+                guard let id = m["id"] as? String else { return nil }
+                return ["id": id, "name": m["name"] as? String ?? "", "device": m["device"] as? String ?? ""]
+            }
+            if let json = try? JSONSerialization.data(withJSONObject: converted) {
+                d.set(String(decoding: json, as: UTF8.self), forKey: "flutter.camera_members")
+            }
+        }
+        d.set(true, forKey: done)
+    }
+
+    /// PairInfo.toUri()와 같은 형식 (공백은 %20).
+    private static func pairUri(id: String, key: String, host: String, name: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-_.!~*'()")
+        func q(_ k: String, _ v: String) -> String {
+            "\(k)=\(v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v)"
+        }
+        return "catcam://pair?\(q("id", id))&\(q("key", key))&\(q("ip", host))&\(q("name", name))"
+    }
+}

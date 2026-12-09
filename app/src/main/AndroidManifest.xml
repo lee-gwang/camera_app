@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- 카메라 모드(공기계): 실시간 촬영 -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- 뷰어 "누르고 말하기": 누르는 동안만 녹음해서 카메라 폰 스피커로 보낸다 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+
+    <!-- 같은 와이파이에서 WebRTC 영상 주고받기 -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- 지속 알림 / Android 16 Live Updates -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+
+    <!-- 감지 중 위젯/알림을 0.8초 간격으로 계속 갱신하는 CatLiveTickerService용 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
+    <!-- 어떤 앱을 쓰든 화면 위를 돌아다니는 고양이 창 (FloatingCatService) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+
+    <application
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:usesCleartextTraffic="true"
+        android:theme="@style/Theme.Cat_cam">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Cat_cam"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- 카메라 폰 QR(catcam://pair?...)을 폰 기본 카메라로 찍어도 앱이 열리면서 연동된다 -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="catcam" android:host="pair" />
+            </intent-filter>
+        </activity>
+
+        <!-- 뷰어의 QR 스캔: Google Play 서비스 코드 스캐너 모듈을 설치 시 미리 받아두기 -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
+
+        <!-- 홈 화면·잠금화면 위젯 (Jetpack Glance) -->
+        <receiver
+            android:name=".widget.CatCamWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/cat_cam_widget_info" />
+        </receiver>
+
+        <!-- 감지 중에만 떠있는, 위젯/잠금화면 알림을 0.8초마다 다음 포즈로 바꾸는 티커 -->
+        <service
+            android:name=".live.CatLiveTickerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="cat_live_cam_widget_animation" />
+        </service>
+
+        <!-- 다른 앱 위에 떠서 돌아다니는 고양이 캠 창 -->
+        <service
+            android:name=".live.FloatingCatService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="floating_cat_overlay" />
+        </service>
+    </application>
+
+</manifest>

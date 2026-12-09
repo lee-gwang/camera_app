@@ -1,0 +1,142 @@
+# iOS 앱을 클라우드 Mac에서 서명·빌드해서 TestFlight에 올린다 → 아이폰 TestFlight 앱에서 설치.
+#
+# 필요한 GitHub Secrets (저장소 Settings → Secrets and variables → Actions):
+#   APPLE_TEAM_ID   : 애플 개발자 팀 ID (10자리, developer.apple.com → Membership)
+#   ASC_KEY_ID      : App Store Connect API 키 ID
+#   ASC_ISSUER_ID   : App Store Connect API Issuer ID
+#   ASC_KEY_P8      : 다운로드한 AuthKey_XXXX.p8 파일 내용 전체 (-----BEGIN PRIVATE KEY----- 포함)
+# 시크릿이 없으면 Mac을 켜지 않고 바로 건너뛴다 (무료 macOS 시간 절약).
+name: TestFlight
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/testflight.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: testflight
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - id: check
+        env:
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          if [ -n "$TEAM" ] && [ -n "$KEY_ID" ] && [ -n "$ISSUER" ] && [ -n "$P8" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::TestFlight 시크릿이 아직 없어서 건너뜀"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  upload:
+    needs: check
+    if: needs.check.outputs.ready == 'true'
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      TEAM: ${{ secrets.APPLE_TEAM_ID }}
+      KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Firebase 설정은 저장소에 없음 → 시크릿 LOCAL_ENV(local.env 내용)로 GoogleService-Info.plist 생성
+      - name: Firebase config from secret
+        env:
+          LOCAL_ENV: ${{ secrets.LOCAL_ENV }}
+        run: |
+          [ -n "$LOCAL_ENV" ] && printf '%s\n' "$LOCAL_ENV" > local.env
+          sh tools/write_google_service_plist.sh local.env
+
+      # App Store 업로드는 최신 iOS SDK가 필요 → 러너에 깔린 가장 최신 Xcode 선택
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Write API key
+        env:
+          P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$P8" > "$RUNNER_TEMP/keys/AuthKey.p8"
+          echo "KEY_PATH=$RUNNER_TEMP/keys/AuthKey.p8" >> "$GITHUB_ENV"
+
+      # 아카이브는 서명 없이 만든다. 자동 서명으로 아카이브하면 "개발용" 프로필을 만들려고 해서
+      # 애플에 등록된 기기가 없으면 실패한다. 배포용 서명은 아래 export 단계에서 API 키로 한다.
+      - name: Archive
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project CatCam.xcodeproj -scheme CatCam -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/CatCam.xcarchive" \
+            -skipPackagePluginValidation \
+            DEVELOPMENT_TEAM="$TEAM" \
+            CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            archive | tee "$RUNNER_TEMP/archive.log" | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)"
+
+      # Firebase(Firestore·gRPC·abseil 등) 바이너리 프레임워크는 구글 서명이 붙은 채로 들어온다.
+      # 무서명 아카이브라 그 서명이 그대로 남으면 export 때 배포용으로 다시 서명되지 않아
+      # "Invalid Signature"로 업로드가 거절된다 → 미리 서명을 벗겨서 export가 전부 새로 서명하게 한다.
+      - name: Strip vendor signatures from embedded frameworks
+        run: |
+          APP="$RUNNER_TEMP/CatCam.xcarchive/Products/Applications/CatCam.app"
+          for f in "$APP"/Frameworks/*.framework; do
+            echo "strip: $(basename "$f")"
+            codesign --remove-signature "$f" 2>/dev/null || true
+            rm -rf "$f/_CodeSignature"
+          done
+
+      # 배포용 인증서·프로비저닝 프로필은 API 키로 애플이 자동 관리 (cloud signing)
+
+      - name: Upload to TestFlight
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/CatCam.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" \
+            -authenticationKeyIssuerID "$ISSUER"
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: testflight-logs
+          path: ${{ runner.temp }}/archive.log

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 고양이 얼굴 실루엣 (상태 표시줄용 단색 아이콘) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4,3L8.5,7.2C9.6,6.8 10.8,6.6 12,6.6C13.2,6.6 14.4,6.8 15.5,7.2L20,3L20,11C20,16.5 16.4,20 12,20C7.6,20 4,16.5 4,11ZM9,11.5A1.2,1.2 0,1 0,9 13.9A1.2,1.2 0,1 0,9 11.5ZM15,11.5A1.2,1.2 0,1 0,15 13.9A1.2,1.2 0,1 0,15 11.5ZM10.8,15.6L12,16.8L13.2,15.6Z" />
+</vector>

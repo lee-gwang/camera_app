@@ -1,0 +1,176 @@
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'activity/activity_store.dart';
+import 'firebase_options.dart';
+import 'pairing/pair_info.dart';
+import 'pairing/pairing_store.dart';
+import 'rtc/rtc.dart';
+import 'ui/activity_screen.dart';
+import 'ui/camera_screen.dart';
+import 'ui/viewer_screen.dart';
+import 'usage/usage_log.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Firebase가 안 되면 같은 와이파이(LAN) 연결만 쓴다.
+  try {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  } catch (e) {
+    debugPrint('Firebase init failed, LAN only: $e');
+  }
+  await Rtc.init();
+  await PairingStore.instance.load();
+  await ActivityStore.instance.load();
+  unawaited(UsageLog.ensureSignedIn());
+  runApp(const CatCamApp());
+}
+
+final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+class CatCamApp extends StatefulWidget {
+  const CatCamApp({super.key});
+
+  @override
+  State<CatCamApp> createState() => _CatCamAppState();
+}
+
+class _CatCamAppState extends State<CatCamApp> {
+  final store = PairingStore.instance;
+  StreamSubscription<Uri>? _links;
+
+  @override
+  void initState() {
+    super.initState();
+    // 카메라 폰 QR(catcam://pair?...)을 폰 기본 카메라 앱으로 찍어서 들어온 경우:
+    // 이 기기를 뷰어로 정하고 그 카메라와 연동한다. (처음 실행 링크도 이 스트림으로 온다)
+    _links = AppLinks().uriLinkStream.listen((uri) => _handlePairingLink(uri.toString()));
+  }
+
+  @override
+  void dispose() {
+    _links?.cancel();
+    super.dispose();
+  }
+
+  void _handlePairingLink(String link) {
+    final info = PairInfo.parse(link);
+    if (info == null) return;
+    if (store.addCamera(info) == AddResult.full) {
+      _messengerKey.currentState?.showSnackBar(
+        const SnackBar(content: Text('카메라는 ${PairingStore.maxCameras}대까지 연동할 수 있어요')),
+      );
+    }
+    store.setRole(DeviceRole.viewer);
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: '냥캠',
+        scaffoldMessengerKey: _messengerKey,
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFF4A259))),
+        darkTheme: ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFF4A259), brightness: Brightness.dark),
+        ),
+        home: ListenableBuilder(
+          listenable: store,
+          builder: (context, _) {
+            void changeRole() => store.setRole(DeviceRole.unset);
+            return switch (store.role) {
+              DeviceRole.unset => RoleSelectScreen(onSelect: store.setRole),
+              DeviceRole.camera => CameraScreen(onChangeRole: changeRole),
+              DeviceRole.viewer => ViewerShell(onChangeRole: changeRole),
+            };
+          },
+        ),
+      );
+}
+
+/// 보는 폰: 아래 탭으로 홈(실시간 보기)·활동(기록·뱃지)을 오간다.
+/// IndexedStack이라 활동 탭에 가 있어도 홈의 연결은 끊기지 않는다.
+class ViewerShell extends StatefulWidget {
+  const ViewerShell({super.key, required this.onChangeRole});
+
+  final VoidCallback onChangeRole;
+
+  @override
+  State<ViewerShell> createState() => _ViewerShellState();
+}
+
+class _ViewerShellState extends State<ViewerShell> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: IndexedStack(
+          index: _tab,
+          children: [
+            ViewerScreen(onChangeRole: widget.onChangeRole),
+            const ActivityScreen(),
+          ],
+        ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: _tab,
+          onDestinationSelected: (i) => setState(() => _tab = i),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.videocam_outlined), selectedIcon: Icon(Icons.videocam), label: '홈'),
+            NavigationDestination(
+                icon: Icon(Icons.emoji_events_outlined), selectedIcon: Icon(Icons.emoji_events), label: '활동'),
+          ],
+        ),
+      );
+}
+
+/// 처음 실행 시: 이 기기를 카메라(공기계)로 쓸지, 뷰어(내 폰)로 쓸지 고른다.
+class RoleSelectScreen extends StatelessWidget {
+  const RoleSelectScreen({super.key, required this.onSelect});
+
+  final ValueChanged<DeviceRole> onSelect;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '냥캠 🧀',
+                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 16),
+                const Text('이 기기를 어떻게 쓸까요?'),
+                const SizedBox(height: 16),
+                _roleCard(context, '📷 카메라로 쓰기', '집에 두는 공기계. 반려동물을 촬영해요.', DeviceRole.camera),
+                const SizedBox(height: 16),
+                _roleCard(context, '📱 보는 폰으로 쓰기', '밖에서 카메라 영상을 봐요.', DeviceRole.viewer),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _roleCard(BuildContext context, String title, String desc, DeviceRole role) => Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onSelect(role),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold)),
+                const SizedBox(height: 4),
+                Text(desc),
+              ],
+            ),
+          ),
+        ),
+      );
+}

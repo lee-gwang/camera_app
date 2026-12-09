@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">냥캠</string>
+    <string name="widget_name">냥캠 실시간</string>
+    <string name="widget_description">고양이 감지 상태와 최근 스냅샷을 홈·잠금화면에서 확인해요.</string>
+</resources>

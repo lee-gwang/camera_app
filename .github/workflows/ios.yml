@@ -1,0 +1,55 @@
+# iOS 앱을 클라우드 Mac에서 빌드해서 컴파일이 되는지 확인한다 (서명 없이 시뮬레이터용).
+# 아이폰 설치(TestFlight)는 애플 개발자 계정을 만든 뒤 별도 단계로 추가한다.
+name: iOS build
+
+on:
+  push:
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Firebase config from secret
+        env:
+          LOCAL_ENV: ${{ secrets.LOCAL_ENV }}
+        run: |
+          [ -n "$LOCAL_ENV" ] && printf '%s\n' "$LOCAL_ENV" > local.env
+          sh tools/write_google_service_plist.sh local.env
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build for iOS Simulator
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project CatCam.xcodeproj \
+            -scheme CatCam \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee build.log | grep -E "error:|warning: .*CatCam/|BUILD (SUCCEEDED|FAILED)"
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-log
+          path: ios/build.log
