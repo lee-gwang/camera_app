@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../home/home_store.dart';
 import '../pairing/pair_info.dart';
 import '../pairing/pairing_store.dart';
 import '../rtc/cloud_signaling.dart';
@@ -14,6 +15,9 @@ import '../usage/usage_log.dart';
 import 'common.dart';
 
 typedef _PcState = RTCPeerConnectionState;
+
+/// 카메라 추가·해제를 할 수 있는지: 주인이거나, 집 기능이 꺼져 있을 때(같은 와이파이만 쓰는 경우).
+bool get canManageCameras => !HomeStore.instance.ready || HomeStore.instance.isOwner;
 
 /// 뷰어 폰의 실시간 보기 카드.
 /// 카메라를 최대 3대까지 연동해 두고 골라서 본다. 고른 카메라는 들어오자마자 자동으로 연결된다.
@@ -41,8 +45,10 @@ class _LiveViewCardState extends State<LiveViewCard> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: store,
+        listenable: Listenable.merge([store, HomeStore.instance]),
         builder: (context, _) {
+          // 가족(주인 아님)은 주인 카메라를 자동으로 받는다 → 추가·해제 버튼 없음.
+          final canManage = canManageCameras;
           final cameras = store.cameras;
           final camera = cameras.where((c) => c.id == store.selectedId).firstOrNull ?? cameras.firstOrNull;
           return Card(
@@ -57,7 +63,9 @@ class _LiveViewCardState extends State<LiveViewCard> {
                       TextButton(onPressed: _editMyName, child: Text('👤 ${store.myName}')),
                     ],
                   ),
-                  if (camera == null) ...[
+                  if (camera == null && !canManage) ...[
+                    const Text('주인이 카메라를 연동하면 여기에 자동으로 보여요.'),
+                  ] else if (camera == null) ...[
                     const Text('아직 연동된 카메라가 없어요. 카메라 폰 화면의 QR을 찍어주세요.'),
                     const SizedBox(height: 10),
                     FilledButton(onPressed: _scan, child: const Text('카메라 연동하기 (QR 스캔)')),
@@ -75,7 +83,7 @@ class _LiveViewCardState extends State<LiveViewCard> {
                                 onSelected: (_) => store.select(c.id),
                               ),
                             ),
-                          if (cameras.length < PairingStore.maxCameras)
+                          if (canManage && cameras.length < PairingStore.maxCameras)
                             ActionChip(label: const Text('+ 카메라 추가'), onPressed: _scan),
                         ],
                       ),
@@ -244,7 +252,7 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('가족 초대 QR'),
+        title: const Text('카메라 QR 공유'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -322,13 +330,15 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
             OutlinedButton(onPressed: _disconnect, child: const Text('끊기')),
           ],
         ),
-        Wrap(
-          spacing: 8,
-          children: [
-            TextButton(onPressed: _share, child: const Text('가족 초대 QR')),
-            TextButton(onPressed: _confirmUnpair, child: const Text('연동 해제')),
-          ],
-        ),
+        if (canManageCameras)
+          Wrap(
+            spacing: 8,
+            children: [
+              // 집(가족) 기능이 없을 때(인터넷 없음)만 예전처럼 카메라 QR을 직접 나눠 준다.
+              if (!HomeStore.instance.ready) TextButton(onPressed: _share, child: const Text('카메라 QR 공유')),
+              TextButton(onPressed: _confirmUnpair, child: const Text('연동 해제')),
+            ],
+          ),
       ],
     );
   }

@@ -4,13 +4,15 @@ import 'package:app_links/app_links.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'activity/activity_store.dart';
 import 'firebase_options.dart';
+import 'home/home_store.dart';
 import 'pairing/pair_info.dart';
 import 'pairing/pairing_store.dart';
 import 'rtc/rtc.dart';
-import 'ui/activity_screen.dart';
+import 'ui/achievement_screen.dart';
 import 'ui/camera_screen.dart';
+import 'ui/common.dart';
+import 'ui/record_screen.dart';
 import 'ui/viewer_screen.dart';
 import 'usage/usage_log.dart';
 
@@ -24,12 +26,21 @@ Future<void> main() async {
   }
   await Rtc.init();
   await PairingStore.instance.load();
-  await ActivityStore.instance.load();
   unawaited(UsageLog.ensureSignedIn());
+  if (PairingStore.instance.role == DeviceRole.viewer) _startHome();
   runApp(const CatCamApp());
 }
 
 final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+bool _homeStarted = false;
+
+/// 보는 폰: 집(가족) 연결 시작. 한 번만.
+void _startHome() {
+  if (_homeStarted) return;
+  _homeStarted = true;
+  HomeStore.instance.start().catchError((Object e) => debugPrint('HomeStore start failed: $e'));
+}
 
 class CatCamApp extends StatefulWidget {
   const CatCamApp({super.key});
@@ -56,15 +67,17 @@ class _CatCamAppState extends State<CatCamApp> {
     super.dispose();
   }
 
-  void _handlePairingLink(String link) {
-    final info = PairInfo.parse(link);
-    if (info == null) return;
-    if (store.addCamera(info) == AddResult.full) {
-      _messengerKey.currentState?.showSnackBar(
-        const SnackBar(content: Text('카메라는 ${PairingStore.maxCameras}대까지 연동할 수 있어요')),
-      );
-    }
+  /// 폰 기본 카메라로 냥캠 QR을 찍어서 들어온 경우: 카메라 연동 QR이나 가족 초대 QR.
+  Future<void> _handlePairingLink(String link) async {
+    if (PairInfo.parse(link) == null && HomeStore.parseInvite(link) == null) return;
     store.setRole(DeviceRole.viewer);
+    _startHome();
+    // 초대 QR은 내 집이 준비된 뒤에 처리해야 한다 (로그인·집 읽기).
+    for (var i = 0; i < 50 && HomeStore.instance.available && !HomeStore.instance.ready; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    final err = await handleScannedLink(link);
+    _messengerKey.currentState?.showSnackBar(SnackBar(content: Text(err ?? '연결했어요')));
   }
 
   @override
@@ -81,7 +94,10 @@ class _CatCamAppState extends State<CatCamApp> {
           builder: (context, _) {
             void changeRole() => store.setRole(DeviceRole.unset);
             return switch (store.role) {
-              DeviceRole.unset => RoleSelectScreen(onSelect: store.setRole),
+              DeviceRole.unset => RoleSelectScreen(onSelect: (r) {
+                  store.setRole(r);
+                  if (r == DeviceRole.viewer) _startHome();
+                }),
               DeviceRole.camera => CameraScreen(onChangeRole: changeRole),
               DeviceRole.viewer => ViewerShell(onChangeRole: changeRole),
             };
@@ -90,8 +106,8 @@ class _CatCamAppState extends State<CatCamApp> {
       );
 }
 
-/// 보는 폰: 아래 탭으로 홈(실시간 보기)·활동(기록·뱃지)을 오간다.
-/// IndexedStack이라 활동 탭에 가 있어도 홈의 연결은 끊기지 않는다.
+/// 보는 폰: 아래 탭으로 홈(실시간 보기·가족)·기록(지금 상태)·달성(메달)을 오간다.
+/// IndexedStack이라 다른 탭에 가 있어도 홈의 연결은 끊기지 않는다.
 class ViewerShell extends StatefulWidget {
   const ViewerShell({super.key, required this.onChangeRole});
 
@@ -110,7 +126,8 @@ class _ViewerShellState extends State<ViewerShell> {
           index: _tab,
           children: [
             ViewerScreen(onChangeRole: widget.onChangeRole),
-            const ActivityScreen(),
+            const RecordScreen(),
+            const AchievementScreen(),
           ],
         ),
         bottomNavigationBar: NavigationBar(
@@ -119,7 +136,9 @@ class _ViewerShellState extends State<ViewerShell> {
           destinations: const [
             NavigationDestination(icon: Icon(Icons.videocam_outlined), selectedIcon: Icon(Icons.videocam), label: '홈'),
             NavigationDestination(
-                icon: Icon(Icons.emoji_events_outlined), selectedIcon: Icon(Icons.emoji_events), label: '활동'),
+                icon: Icon(Icons.edit_calendar_outlined), selectedIcon: Icon(Icons.edit_calendar), label: '기록'),
+            NavigationDestination(
+                icon: Icon(Icons.military_tech_outlined), selectedIcon: Icon(Icons.military_tech), label: '달성'),
           ],
         ),
       );

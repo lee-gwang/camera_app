@@ -1,0 +1,375 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../pairing/pair_info.dart';
+import '../pairing/pairing_store.dart';
+import '../rtc/cloud_signaling.dart';
+import '../usage/usage_log.dart';
+import 'home_models.dart';
+
+/// 집(가족 묶음). 보는 사람(주인) 한 명이 만들고, 가족은 주인의 초대 QR로 들어온다.
+/// 카메라·지금 상태·기록·달성은 집에 붙어 있어서 가족 모두에게 같이 보인다.
+/// 카메라 폰이 바뀌어도 주인이 새 카메라를 연동하면 가족에게 자동으로 보인다.
+///
+/// Firestore (규칙: firestore.rules)
+/// - `homes/{homeId}`: owner, members[uid], names{uid: 별명}, cameras[연동 QR 문자열],
+///   status{k,by,n,at}, totals{상태: 누적}, badges{달성ID: {first, days[]}}, joinCode
+/// - `homes/{homeId}/invites/{code}`: expiresAt — 초대 QR (10분 유효)
+/// - `homes/{homeId}/days/{yyyy-MM-dd}`: events[{k,by,n,at}]
+///
+/// 사람 구분은 Firebase 익명 로그인 uid (앱을 지우면 새 사람이 된다 — 나중에 계정 로그인으로 바꿀 예정).
+class HomeStore extends ChangeNotifier {
+  HomeStore._();
+  static final instance = HomeStore._();
+
+  /// 집 한 곳에 들어올 수 있는 사람 수 (카메라 1대를 볼 수 있는 사람 수와 같다).
+  static const maxMembers = PairingStore.maxViewers;
+  static const inviteValid = Duration(minutes: 10);
+
+  /// 연속 기록(스트릭) 계산에 읽어 오는 날 수.
+  static const _historyDays = 40;
+
+  static const _kHomeId = 'home_id';
+
+  final _pairing = PairingStore.instance;
+  final _db = FirebaseFirestore.instance;
+  SharedPreferences? _p;
+
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _homeSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _daysSub;
+
+  String? homeId;
+  String? uid;
+  String ownerUid = '';
+  List<HomeMember> members = const [];
+  CurrentStatus? status;
+  Map<String, int> totals = const {};
+  Map<String, List<String>> badges = const {};
+
+  /// 날짜 → 그날 기록 (최근 [_historyDays]일).
+  Map<String, List<PetEvent>> days = const {};
+
+  /// 집 기능을 쓸 수 있는지 (Firebase 연결 + 로그인 + 집 문서 읽음).
+  bool ready = false;
+  String? error;
+
+  bool get isOwner => uid != null && uid == ownerUid;
+  bool get available => CloudSignaling.isAvailable;
+
+  DocumentReference<Map<String, dynamic>> get _home => _db.collection('homes').doc(homeId);
+
+  // ---------------- 시작 ----------------
+
+  /// 앱 시작 시(보는 폰). 집이 없으면 내가 주인인 집을 만든다.
+  Future<void> start() async {
+    if (!available) return;
+    _p ??= await SharedPreferences.getInstance();
+    await UsageLog.ensureSignedIn();
+    uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      error = '로그인에 실패했어요. 인터넷 연결을 확인해 주세요.';
+      notifyListeners();
+      return;
+    }
+    homeId = _p!.getString(_kHomeId);
+    if (homeId == null) await _createOwnHome();
+    _listen();
+    _pairing.removeListener(_onPairingChanged);
+    _pairing.addListener(_onPairingChanged);
+  }
+
+  Future<void> _createOwnHome() async {
+    final id = _newId(32);
+    await _db.collection('homes').doc(id).set({
+      'owner': uid,
+      'members': [uid],
+      'names': {uid!: _pairing.myName},
+      // 지금 이 폰에 연동돼 있던 카메라를 그대로 집 카메라로 가져간다.
+      'cameras': [for (final c in _pairing.cameras) c.info.toUri()],
+      'totals': <String, int>{},
+      'badges': <String, Object>{},
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    homeId = id;
+    await _p!.setString(_kHomeId, id);
+  }
+
+  void _listen() {
+    _homeSub?.cancel();
+    _daysSub?.cancel();
+    _homeSub = _home.snapshots().listen(_onHome, onError: _onHomeError);
+    final from = dayKey(DateTime.now().subtract(const Duration(days: _historyDays)));
+    _daysSub = _home
+        .collection('days')
+        .where(FieldPath.documentId, isGreaterThanOrEqualTo: from)
+        .snapshots()
+        .listen(_onDays, onError: (Object e) => debugPrint('HomeStore days listen failed: $e'));
+  }
+
+  void _onHome(DocumentSnapshot<Map<String, dynamic>> snap) {
+    final d = snap.data();
+    if (d == null) {
+      _lostHome();
+      return;
+    }
+    ownerUid = d['owner'] as String? ?? '';
+    final names = Map<String, dynamic>.from(d['names'] as Map? ?? {});
+    final ids = List<String>.from(d['members'] as List? ?? const []);
+    members = [
+      for (final id in ids) HomeMember(id, (names[id] as String?) ?? PairingStore.defaultViewerName, isOwner: id == ownerUid),
+    ];
+    status = CurrentStatus.fromMap(d['status']);
+    totals = {
+      for (final e in Map<String, dynamic>.from(d['totals'] as Map? ?? {}).entries)
+        if (e.value is int) e.key: e.value as int,
+    };
+    badges = {
+      for (final e in Map<String, dynamic>.from(d['badges'] as Map? ?? {}).entries)
+        e.key: List<String>.from((e.value as Map?)?['days'] as List? ?? const []),
+    };
+    final cams = List<String>.from(d['cameras'] as List? ?? const []);
+    _homeCameras = cams;
+    if (isOwner) {
+      // 주인: 이 폰의 카메라 목록이 기준. 집 문서와 다르면 올린다.
+      _pushCameras();
+    } else {
+      // 가족: 집 카메라를 그대로 받아 온다 (카메라 폰이 바뀌어도 자동 반영).
+      _pairing.replaceCameras([for (final u in cams) ?PairInfo.parse(u)]);
+    }
+    if (names[uid] != _pairing.myName) _home.update({'names.$uid': _pairing.myName}).ignore();
+    ready = true;
+    error = null;
+    notifyListeners();
+  }
+
+  void _onHomeError(Object e) {
+    debugPrint('HomeStore home listen failed: $e');
+    // 주인이 나를 내보냈거나 집이 없어짐 → 내 집을 새로 만든다.
+    if (e is FirebaseException && e.code == 'permission-denied') {
+      _lostHome();
+      return;
+    }
+    error = '가족 정보를 못 불러왔어요 ($e)';
+    notifyListeners();
+  }
+
+  Future<void> _lostHome() async {
+    if (!isOwner) _pairing.replaceCameras(const []);
+    await _resetToOwnHome();
+  }
+
+  Future<void> _resetToOwnHome() async {
+    _homeSub?.cancel();
+    _daysSub?.cancel();
+    ready = false;
+    ownerUid = '';
+    members = const [];
+    status = null;
+    totals = const {};
+    badges = const {};
+    days = const {};
+    notifyListeners();
+    await _p?.remove(_kHomeId);
+    homeId = null;
+    await _createOwnHome();
+    _listen();
+  }
+
+  void _onDays(QuerySnapshot<Map<String, dynamic>> q) {
+    days = {
+      for (final doc in q.docs)
+        doc.id: [for (final o in doc.data()['events'] as List? ?? const []) ?PetEvent.fromMap(o)]
+          ..sort((a, b) => a.at.compareTo(b.at)),
+    };
+    notifyListeners();
+  }
+
+  // ---------------- 카메라 ----------------
+
+  List<String> _localCameraUris() => [for (final c in _pairing.cameras) c.info.toUri()];
+
+  void _onPairingChanged() {
+    if (!ready || homeId == null) return;
+    if (isOwner) _pushCameras();
+    // 내 별명이 바뀌었으면 집에도 반영 (가족 화면·기록에 보이는 이름).
+    final mine = members.where((m) => m.uid == uid).firstOrNull;
+    if (mine != null && mine.name != _pairing.myName) {
+      _home.update({'names.$uid': _pairing.myName}).ignore();
+    }
+  }
+
+  List<String> _homeCameras = const [];
+
+  void _pushCameras() {
+    final local = _localCameraUris();
+    if (listEquals(local, _homeCameras)) return;
+    _homeCameras = local;
+    _home.update({'cameras': local}).catchError((Object e) => debugPrint('push cameras failed: $e'));
+  }
+
+  // ---------------- 가족 ----------------
+
+  /// 주인: 초대 QR에 넣을 링크. 10분 동안만 쓸 수 있다.
+  Future<String> createInvite() async {
+    final code = _newId(24);
+    await _home.collection('invites').doc(code).set({
+      'expiresAt': Timestamp.fromDate(DateTime.now().add(inviteValid)),
+      'by': uid,
+    });
+    return Uri(scheme: 'catcam', host: 'join', queryParameters: {'home': homeId, 'code': code}).toString();
+  }
+
+  /// 초대 링크인지 (catcam://join?home=..&code=..). 맞으면 (homeId, code).
+  static (String, String)? parseInvite(String? text) {
+    final uri = Uri.tryParse(text?.trim() ?? '');
+    if (uri == null || uri.scheme != 'catcam' || uri.host != 'join') return null;
+    final h = uri.queryParameters['home'] ?? '', c = uri.queryParameters['code'] ?? '';
+    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(h) || !RegExp(r'^[0-9a-f]{24}$').hasMatch(c)) return null;
+    return (h, c);
+  }
+
+  /// 가족: 초대 QR로 주인의 집에 들어간다. 실패하면 사람이 읽을 문구.
+  Future<String?> join(String targetHome, String code) async {
+    if (!available || uid == null) return '인터넷에 연결된 뒤 다시 해 주세요';
+    if (targetHome == homeId) return '이미 이 가족이에요';
+    final ref = _db.collection('homes').doc(targetHome);
+    try {
+      await ref.update({
+        'members': FieldValue.arrayUnion([uid]),
+        'names.$uid': _pairing.myName,
+        'joinCode': code,
+      });
+    } on FirebaseException catch (e) {
+      debugPrint('join failed: $e');
+      return e.code == 'permission-denied'
+          ? '초대 QR이 만료됐거나 가족이 다 찼어요 ($maxMembers명까지). 주인에게 새 초대 QR을 받아 주세요.'
+          : '가족에 들어가지 못했어요 (${e.code})';
+    }
+    // 예전 내 집은 그대로 두고 (나 혼자였으면 버려진다) 새 집으로 옮긴다.
+    _homeSub?.cancel();
+    _daysSub?.cancel();
+    homeId = targetHome;
+    ready = false;
+    await _p?.setString(_kHomeId, targetHome);
+    _listen();
+    notifyListeners();
+    return null;
+  }
+
+  /// 가족: 이 집에서 나간다 → 내 집이 새로 생긴다 (카메라는 비워짐).
+  Future<void> leave() async {
+    if (isOwner || homeId == null) return;
+    await _home.update({'members': FieldValue.arrayRemove([uid])}).catchError((Object e) {
+      debugPrint('leave failed: $e');
+    });
+    _pairing.replaceCameras(const []);
+    await _resetToOwnHome();
+  }
+
+  /// 주인: 가족 내보내기. (그 사람 폰에 남은 카메라 키까지 확실히 막으려면 카메라 폰에서 '새 QR')
+  Future<void> removeMember(String memberUid) async {
+    if (!isOwner || memberUid == uid) return;
+    await _home.update({'members': FieldValue.arrayRemove([memberUid])});
+  }
+
+  // ---------------- 기록 ----------------
+
+  static String dayKey(DateTime d) =>
+      '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  String get today => dayKey(DateTime.now());
+
+  List<PetEvent> eventsOn(String day) => days[day] ?? const [];
+
+  /// 지금 상태를 바꾸고 기록에 1건 쌓는다. 이번 기록으로 새로 받은 달성을 돌려준다.
+  Future<List<AchievementDef>> setStatus(PetStatus s) async {
+    if (!ready || uid == null) return const [];
+    final e = PetEvent(status: s, by: uid!, byName: _pairing.myName, at: DateTime.now().millisecondsSinceEpoch);
+    final day = today;
+
+    // 화면에 바로 보이게 먼저 반영 (스냅샷이 오면 서버 값으로 바뀐다).
+    days = {...days, day: [...eventsOn(day), e]};
+    status = CurrentStatus(s, e.byName, e.at);
+    totals = {...totals, s.name: (totals[s.name] ?? 0) + 1};
+    final fresh = _newlyEarned();
+    for (final a in fresh) {
+      badges = {...badges, a.id: [...?badges[a.id], day]};
+    }
+    notifyListeners();
+
+    final batch = _db.batch()
+      ..set(_home.collection('days').doc(day), {
+        'events': FieldValue.arrayUnion([e.toMap()]),
+      }, SetOptions(merge: true))
+      ..update(_home, {
+        'status': e.toMap(),
+        'totals.${s.name}': FieldValue.increment(1),
+        for (final a in fresh) 'badges.${a.id}.days': FieldValue.arrayUnion([day]),
+        for (final a in fresh)
+          if ((badges[a.id]?.length ?? 0) <= 1) 'badges.${a.id}.first': day,
+      });
+    await batch.commit().catchError((Object err) => debugPrint('setStatus failed: $err'));
+    return fresh;
+  }
+
+  /// 잘못 누른 기록 지우기 (내가 쓴 것만). 받은 달성은 그대로 둔다.
+  Future<void> deleteEvent(String day, PetEvent e) async {
+    if (e.by != uid) return;
+    days = {...days, day: eventsOn(day).where((x) => x.at != e.at || x.by != e.by).toList()};
+    notifyListeners();
+    final batch = _db.batch()
+      ..update(_home.collection('days').doc(day), {
+        'events': FieldValue.arrayRemove([e.toMap()]),
+      })
+      ..update(_home, {'totals.${e.status.name}': FieldValue.increment(-1)});
+    await batch.commit().catchError((Object err) => debugPrint('deleteEvent failed: $err'));
+  }
+
+  // ---------------- 달성 ----------------
+
+  int countOn(String day, PetStatus? s) => eventsOn(day).where((e) => s == null || e.status == s).length;
+
+  int total(PetStatus? s) => s == null ? totals.values.fold(0, (a, b) => a + b) : (totals[s.name] ?? 0);
+
+  /// 오늘부터 거꾸로 하루 1번 이상 기록된 날이 이어진 일수. 오늘 기록이 없으면 어제부터 센다.
+  int streak(PetStatus? s) {
+    bool has(DateTime d) => countOn(dayKey(d), s) > 0;
+    var d = DateTime.now();
+    if (!has(d)) d = d.subtract(const Duration(days: 1));
+    var n = 0;
+    while (has(d)) {
+      n++;
+      d = DateTime(d.year, d.month, d.day - 1);
+    }
+    return n;
+  }
+
+  int familyOn(String day) => eventsOn(day).map((e) => e.by).toSet().length;
+
+  /// 진행도 (현재값, 목표). daily·family는 오늘 기준.
+  (int, int) progress(AchievementDef a) => switch (a.type) {
+        AchievementType.daily => (countOn(today, a.status), a.goal),
+        AchievementType.total => (total(a.status), a.goal),
+        AchievementType.streak => (streak(a.status), a.goal),
+        AchievementType.family => (familyOn(today), a.goal),
+      };
+
+  List<String> earnedDays(String id) => badges[id] ?? const [];
+  bool earned(String id) => earnedDays(id).isNotEmpty;
+  int get earnedCount => achievementDefs.where((a) => earned(a.id)).length;
+
+  List<AchievementDef> _newlyEarned() => [
+        for (final a in achievementDefs)
+          if (progress(a).$1 >= a.goal && (a.repeatable ? !earnedDays(a.id).contains(today) : !earned(a.id))) a,
+      ];
+
+  static String _newId(int hexLen) {
+    final r = Random.secure();
+    return List.generate(hexLen ~/ 2, (_) => r.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  }
+}

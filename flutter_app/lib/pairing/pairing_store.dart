@@ -195,6 +195,19 @@ class PairingStore extends ChangeNotifier {
     return result;
   }
 
+  /// 가족 폰: 집(주인)의 카메라 목록으로 통째로 바꾼다. 내가 붙인 별명은 같은 카메라면 유지.
+  void replaceCameras(List<PairInfo> infos) {
+    final updated = [
+      for (final info in infos.take(maxCameras))
+        SavedCamera(info, cameras.where((c) => c.id == info.id).firstOrNull?.alias),
+    ];
+    final same = updated.length == cameras.length &&
+        [for (var i = 0; i < updated.length; i++) updated[i].info == cameras[i].info].every((x) => x);
+    if (same) return;
+    _saveCameras(updated);
+    if (!updated.any((c) => c.id == selectedId)) select(updated.firstOrNull?.id);
+  }
+
   void removeCamera(String id) {
     final updated = cameras.where((c) => c.id != id).toList();
     _saveCameras(updated);

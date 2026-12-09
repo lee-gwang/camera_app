@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../native/native_bridge.dart';
 import 'cat_scene.dart';
+import 'family_card.dart';
+import 'record_screen.dart';
 import 'live_view_card.dart';
 
 /// 내 폰(뷰어 역할) 화면: 실시간 보기 + 폰마다 다른 잠금화면·떠다니는 고양이 기능.
@@ -21,7 +23,11 @@ class ViewerScreen extends StatelessWidget {
             children: [
               Text('냥캠 🧀', style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold)),
               const SizedBox(height: 16),
+              const StatusBanner(),
+              const SizedBox(height: 16),
               const LiveViewCard(),
+              const SizedBox(height: 16),
+              const FamilyCard(),
               const SizedBox(height: 16),
               if (Platform.isAndroid) ...const [
                 _AndroidStatusSection(),

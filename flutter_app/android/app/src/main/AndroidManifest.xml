@@ -52,6 +52,7 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="catcam" android:host="pair" />
+                <data android:scheme="catcam" android:host="join" />
             </intent-filter>
         </activity>
 
