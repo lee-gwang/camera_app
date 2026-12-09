@@ -157,7 +157,8 @@ extension FloatingCat: AVPictureInPictureSampleBufferPlaybackDelegate {
 /// Flutter 화면 안의 미리보기 (viewType "catcam/pip-preview"). PIP는 화면에 붙어 있는 레이어에서만 시작할 수 있다.
 final class PipPreviewFactory: NSObject, FlutterPlatformViewFactory {
     func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?) -> FlutterPlatformView {
-        PipPreview(frame: frame)
+        // Flutter는 플랫폼 뷰를 메인 스레드에서 만든다
+        MainActor.assumeIsolated { PipPreview(frame: frame) }
     }
 
     func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol {
