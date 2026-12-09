@@ -6,13 +6,11 @@
 # 서명: 시크릿 DEBUG_KEYSTORE_B64 (PC의 ~/.android/debug.keystore를 base64로) 가 있으면 그 키로 서명
 #       → PC에서 설치했던 앱 위에 그대로 업데이트 설치된다.
 #       없으면 러너가 만든 디버그 키로 서명 → 기존 앱과 서명이 달라서 처음 한 번은 지우고 설치해야 한다.
+#
+# 기본은 PC 로컬 빌드 → adb로 폰에 설치. 이 클라우드 빌드는 푸시로 자동 실행되지 않고, 손으로 실행할 때만 돈다.
 name: Android APK
 
 on:
-  push:
-    paths:
-      - "flutter_app/**"
-      - ".github/workflows/android.yml"
   workflow_dispatch:
 
 concurrency:
