@@ -26,13 +26,11 @@ jobs:
           def get(p, **q):
               r = requests.get(B + p, headers=H, params=q); r.raise_for_status(); return r.json()
           app = os.environ["APP_ID"]
-          builds = get("/builds", **{"filter[app]": app, "sort": "-uploadedDate", "limit": 5,
-                                     "include": "buildBetaDetail,preReleaseVersion"})
-          inc = {(i["type"], i["id"]): i["attributes"] for i in builds.get("included", [])}
+          builds = get("/builds", **{"filter[app]": app, "sort": "-uploadedDate", "limit": 5})
           for b in builds["data"]:
               a = b["attributes"]; rel = b["relationships"]
-              bd = inc.get(("buildBetaDetails", rel["buildBetaDetail"]["data"]["id"]), {})
-              pv = inc.get(("preReleaseVersions", rel["preReleaseVersion"]["data"]["id"]), {})
+              bd = get(f"/builds/{b['id']}/buildBetaDetail")["data"]["attributes"]
+              pv = (get(f"/builds/{b['id']}/preReleaseVersion").get("data") or {}).get("attributes", {})
               groups = get(f"/builds/{b['id']}/betaGroups")["data"]
               print(f"{pv.get('version')} ({a['version']}) uploaded={a['uploadedDate']} processing={a['processingState']} "
                     f"expired={a['expired']} encryption={a.get('usesNonExemptEncryption')} "
