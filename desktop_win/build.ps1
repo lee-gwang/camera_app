@@ -1,5 +1,5 @@
 ﻿param(
-    [switch]$LaunchAfterInstall = $true
+    [switch]$LaunchAfterInstall = $false
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,8 +10,13 @@ $libDir = Join-Path $root 'lib'
 $distDir = Join-Path $root 'dist'
 $installDir = Join-Path $env:LOCALAPPDATA 'CatCamDesktop'
 
-# 실행 중인 프로세스가 있으면 먼저 종료
-Get-Process -Name 'CatCamDesktop' -ErrorAction SilentlyContinue | Stop-Process -Force
+# 실행 중인 프로세스가 있으면 먼저 종료하고 파일 잠금이 풀릴 때까지 대기
+Get-Process -Name 'CatCamDesktop' -ErrorAction SilentlyContinue | ForEach-Object {
+    try {
+        $_.Kill()
+        $_.WaitForExit(3000) | Out-Null
+    } catch {}
+}
 Start-Sleep -Milliseconds 300
 
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null

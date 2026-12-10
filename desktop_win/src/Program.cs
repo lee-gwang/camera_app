@@ -1,8 +1,10 @@
 using System;
+using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -18,6 +20,13 @@ namespace CatCamDesktop
     {
         private const string MutexName = "CatCamDesktopSingleInstanceMutex";
         private const string ActivateEventName = "CatCamDesktopActivateEvent";
+        private const string AckEventName = "CatCamDesktopAckEvent";
+
+        [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+
+        [DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
 
         private AppConfig _cfg;
         private FirebaseHomeClient _fb;
@@ -28,6 +37,7 @@ namespace CatCamDesktop
         private DispatcherTimer _syncTimer;
         private HomeSnapshot _latestSnap;
         private EventWaitHandle _activateEvent;
+        private EventWaitHandle _ackEvent;
         private RegisteredWaitHandle _activateWait;
         private bool _closingHintShown;
 
@@ -47,22 +57,25 @@ namespace CatCamDesktop
             }
 
             bool createdNew;
-            using (var mutex = new Mutex(true, MutexName, out createdNew))
+            Mutex mutex = new Mutex(true, MutexName, out createdNew);
+            if (!createdNew)
             {
-                if (!createdNew)
+                // 이미 켜진 프로세스에게 창 띄우기 요청 → 600ms 안에 실제 창 표시 응답(Ack)이 오면 종료,
+                // 응답이 없거나 먹통/격리 상태면 기존 프로세스를 정리하고 내가 새로 켜진다.
+                bool acked = TryActivateExistingInstance();
+                if (acked)
                 {
-                    // 이미 실행 중이면 에러 팝업 대신 실행 중인 창을 앞으로 깨운다.
-                    try
-                    {
-                        using (EventWaitHandle ev = EventWaitHandle.OpenExisting(ActivateEventName))
-                        {
-                            ev.Set();
-                        }
-                    }
-                    catch { }
+                    mutex.Dispose();
                     return;
                 }
 
+                KillOtherInstances();
+                mutex.Dispose();
+                mutex = new Mutex(true, MutexName, out createdNew);
+            }
+
+            try
+            {
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
@@ -90,6 +103,54 @@ namespace CatCamDesktop
                 app.Run();
                 LogTrace("Left app.Run");
             }
+            finally
+            {
+                try { mutex.ReleaseMutex(); } catch { }
+                mutex.Dispose();
+            }
+        }
+
+        private static bool TryActivateExistingInstance()
+        {
+            try
+            {
+                EventWaitHandle ack = null;
+                try { ack = EventWaitHandle.OpenExisting(AckEventName); }
+                catch { ack = new EventWaitHandle(false, EventResetMode.AutoReset, AckEventName); }
+
+                using (ack)
+                {
+                    ack.Reset();
+                    using (EventWaitHandle ev = EventWaitHandle.OpenExisting(ActivateEventName))
+                    {
+                        ev.Set();
+                    }
+                    return ack.WaitOne(650);
+                }
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static void KillOtherInstances()
+        {
+            int me = Process.GetCurrentProcess().Id;
+            string myName = Process.GetCurrentProcess().ProcessName;
+            Process[] list = Process.GetProcessesByName(myName);
+            for (int i = 0; i < list.Length; i++)
+            {
+                Process p = list[i];
+                if (p.Id == me) continue;
+                try
+                {
+                    p.Kill();
+                    p.WaitForExit(2000);
+                }
+                catch { }
+            }
+            Thread.Sleep(150);
         }
 
         private static void LogTrace(string msg)
@@ -143,8 +204,9 @@ namespace CatCamDesktop
                 }
             };
 
-            // 다른 프로세스가 실행되면 이 이벤트를 신호해 기존 창을 앞으로 띄운다.
+            // 다른 프로세스가 실행되면 이 이벤트를 신호해 기존 창을 앞으로 띄우고 Ack로 응답한다.
             _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+            _ackEvent = new EventWaitHandle(false, EventResetMode.AutoReset, AckEventName);
             _activateWait = ThreadPool.RegisterWaitForSingleObject(
                 _activateEvent,
                 delegate(object state, bool timedOut)
@@ -156,6 +218,12 @@ namespace CatCamDesktop
                         {
                             EnsureCatVisible();
                             ShowDashboard();
+                            IntPtr dh = new WindowInteropHelper(_dashWin).Handle;
+                            IntPtr ch = new WindowInteropHelper(_catWin).Handle;
+                            if (dh != IntPtr.Zero && IsWindowVisible(dh) && ch != IntPtr.Zero && IsWindowVisible(ch))
+                            {
+                                try { _ackEvent.Set(); } catch { }
+                            }
                         }));
                     }
                     catch { }
@@ -230,6 +298,7 @@ namespace CatCamDesktop
             _dashWin.Topmost = false;
             IntPtr ch = new WindowInteropHelper(_catWin).Handle;
             IntPtr dh = new WindowInteropHelper(_dashWin).Handle;
+            if (dh != IntPtr.Zero) SetForegroundWindow(dh);
             LogTrace("ShowDashboard visible=" + _dashWin.IsVisible + " pos=" + _dashWin.Left + "," + _dashWin.Top + " state=" + _dashWin.WindowState + " catHwnd=" + ch + " dashHwnd=" + dh);
         }
 
@@ -280,6 +349,7 @@ namespace CatCamDesktop
             try { if (_syncTimer != null) _syncTimer.Stop(); } catch { }
             try { if (_activateWait != null) _activateWait.Unregister(null); } catch { }
             try { if (_activateEvent != null) _activateEvent.Dispose(); } catch { }
+            try { if (_ackEvent != null) _ackEvent.Dispose(); } catch { }
             try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch { }
             try { if (_camHost != null) _camHost.Dispose(); } catch { }
             try { if (_catWin != null) _catWin.Close(); } catch { }
