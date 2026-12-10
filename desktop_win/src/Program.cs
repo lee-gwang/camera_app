@@ -42,10 +42,29 @@ namespace CatCamDesktop
                 var app = new Application();
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+                AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs ue)
+                {
+                    LogCrash("AppDomain", ue.ExceptionObject as Exception);
+                };
+                app.DispatcherUnhandledException += delegate(object s, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs de)
+                {
+                    LogCrash("Dispatcher", de.Exception);
+                };
+
                 var controller = new CatCamApplication();
                 controller.Start(app);
                 app.Run();
             }
+        }
+
+        private static void LogCrash(string tag, Exception ex)
+        {
+            try
+            {
+                string path = Path.Combine(ConfigStore.DataDir, "error.log");
+                File.AppendAllText(path, DateTime.Now.ToString("s") + " [" + tag + "] " + (ex != null ? ex.ToString() : "null") + Environment.NewLine);
+            }
+            catch { }
         }
 
         private void Start(Application app)

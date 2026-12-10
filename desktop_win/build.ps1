@@ -106,6 +106,6 @@ Write-Host "설치 완료: $installedExe"
 Write-Host "바로가기 생성: $desktopLnk"
 
 if ($LaunchAfterInstall) {
-    Start-Process -FilePath $installedExe -WorkingDirectory $installDir
+    Start-Process -FilePath 'explorer.exe' -ArgumentList $installedExe
     Write-Host "CatCamDesktop 실행됨!"
 }

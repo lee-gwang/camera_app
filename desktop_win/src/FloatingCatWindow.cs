@@ -122,8 +122,8 @@ namespace CatCamDesktop
         public void ApplyScale(double scale)
         {
             double s = Math.Max(0.65, Math.Min(1.75, scale));
-            Width = Math.Round(180 * s);
-            Height = Math.Round(188 * s);
+            Width = Math.Round(CatRenderer.OverlayW * 1.10 * s);
+            Height = Math.Round(CatRenderer.OverlayH * 1.10 * s);
         }
 
         public void SetDisplayStatus(CatAnimMode mode, string statusText)
