@@ -18,7 +18,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # of the product and file versions while build-number is used as the build suffix.
 # 아이폰·안드로이드 공통 버전 (여기서만 관리). 이름+빌드번호 → iOS 1.1.0 (1010) / 안드로이드 versionName 1.1.0, versionCode 1010.
 # 새로 올릴 때마다 + 뒤 빌드 번호를 1 올린다 (TestFlight는 같은 번호를 두 번 못 올린다).
-version: 1.1.0+1014
+version: 1.1.0+1015
 
 environment:
   sdk: ^3.14.2

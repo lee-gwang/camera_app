@@ -111,7 +111,20 @@ class _FeatureSettingsScreenState extends State<FeatureSettingsScreen> with Widg
                 ),
                 const SizedBox(height: 12),
 
-                // 2. 떠다니는 치즈 (안드로이드: 지원 / 아이폰: 미지원·항상 꺼짐·눌러지지 않음)
+                // 2. 행동 푸시 알림 (고양이가 새 행동을 시작할 때마다 알림)
+                _FeatureToggleCard(
+                  graphic: TossGraphicKind.pushBell,
+                  title: '행동 푸시 알림',
+                  subtitle: pairing.behaviorNotifEnabled
+                      ? '켜짐 · 치즈가 새 행동을 시작할 때마다 알림을 받아요'
+                      : '치즈가 놀거나 자는 등 행동을 바꿀 때마다 알려줘요',
+                  value: pairing.behaviorNotifEnabled,
+                  onInfo: () => showFeatureInfoPreview(context, FeatureInfoKind.behaviorPush),
+                  onChanged: (on) => pairing.setBehaviorNotifEnabled(on),
+                ),
+                const SizedBox(height: 12),
+
+                // 3. 떠다니는 치즈 (안드로이드: 지원 / 아이폰: 미지원·항상 꺼짐·눌러지지 않음)
                 if (Platform.isAndroid) ...[
                   _FeatureToggleCard(
                     graphic: TossGraphicKind.floatingPip,
@@ -652,7 +665,7 @@ class _AnimModeSelectorInline extends StatelessWidget {
 
 // ---------------- macOS 설정 스타일 움직이는 플로팅 (i) 설명 모달 ----------------
 
-enum FeatureInfoKind { aiAuto, floatingCat, lockScreen, homeWidget }
+enum FeatureInfoKind { aiAuto, behaviorPush, floatingCat, lockScreen, homeWidget }
 
 Future<void> showFeatureInfoPreview(BuildContext context, FeatureInfoKind kind) => showGeneralDialog<void>(
       context: context,
@@ -696,11 +709,17 @@ class _FeatureInfoFloatingDialogState extends State<_FeatureInfoFloatingDialog> 
           '카메라가 치즈의 움직임을 살펴보고 낮잠·놀이를 자동으로 구분해 기록 탭에 남겨요. 산책·병원은 직접 눌러 기록할 수 있어요.',
           null,
         ),
+      FeatureInfoKind.behaviorPush => (
+          '행동 푸시 알림',
+          '실시간 행동 알림',
+          '치즈가 장난감을 가지고 놀기 시작하거나 방석에서 잠드는 등 새로운 행동이 감지될 때마다 휴대폰 푸시 알림으로 바로 알려드려요.',
+          '알림 발송 기능은 추후 업데이트로 연결될 예정이에요.',
+        ),
       FeatureInfoKind.floatingCat => (
           '떠다니는 치즈',
           Platform.isAndroid ? '다른 앱 위 표시' : '안드로이드 전용',
-          '다른 앱을 쓰는 중에도 네모난 배경 없이 치즈만 화면 위 한자리에 떠 있어요. 끌어서 위치를 옮기거나 길게 눌러 끌 수 있어요.',
-          Platform.isIOS ? '아이폰에서는 시스템 정책상 다른 앱 위 오버레이를 지원하지 않아 꺼져 있어요.' : null,
+          '핸드폰 바탕화면이나 다른 앱을 쓰는 중에도 네모난 배경 없이 산책하는 치즈가 화면 위 한자리에 떠 있어요.',
+          Platform.isIOS ? '아이폰에서는 시스템 정책상 바탕화면·다른 앱 위 오버레이를 지원하지 않아 꺼져 있어요.' : null,
         ),
       FeatureInfoKind.lockScreen => (
           Platform.isAndroid ? '잠금화면 실시간 알림' : '잠금화면 실시간 현황',
@@ -804,6 +823,7 @@ class _FeatureInfoFloatingDialogState extends State<_FeatureInfoFloatingDialog> 
 
   Widget _buildStage(FeatureInfoKind kind, double t) => switch (kind) {
         FeatureInfoKind.aiAuto => _AiPreviewStage(t: t),
+        FeatureInfoKind.behaviorPush => _BehaviorPushPreviewStage(t: t),
         FeatureInfoKind.floatingCat => _FloatingPreviewStage(t: t),
         FeatureInfoKind.lockScreen => _LockScreenPreviewStage(t: t),
         FeatureInfoKind.homeWidget => _WidgetPreviewStage(t: t),
@@ -890,78 +910,225 @@ class _AiPreviewStage extends StatelessWidget {
   }
 }
 
-/// 프리뷰 2: 다른 앱 화면 위 한자리에 배경 없이 치즈가 떠 있는 모습
+/// 프리뷰 1-2: 치즈가 새 행동을 할 때마다 상단 푸시 알림 배너가 내려오는 모습
+class _BehaviorPushPreviewStage extends StatelessWidget {
+  const _BehaviorPushPreviewStage({required this.t});
+  final double t;
+
+  @override
+  Widget build(BuildContext context) {
+    final secondEvent = t >= 0.5;
+    final phase = (t * 2) % 1.0;
+    final slideY = phase < 0.18 ? -42 * (1 - phase / 0.18) : 0.0;
+    final opacity = phase < 0.12 ? phase / 0.12 : 1.0;
+
+    return Container(
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFEAF2FF), Color(0xFFF3F6FA)],
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      child: Column(
+        children: [
+          const Row(
+            children: [
+              Text('9:41', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: TossColors.ink900)),
+              Spacer(),
+              Icon(Icons.wifi_rounded, size: 13, color: TossColors.ink700),
+              SizedBox(width: 4),
+              Icon(Icons.battery_full_rounded, size: 14, color: TossColors.ink700),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Opacity(
+            opacity: opacity.clamp(0.0, 1.0),
+            child: Transform.translate(
+              offset: Offset(0, slideY),
+              child: Container(
+                padding: const EdgeInsets.all(11),
+                decoration: BoxDecoration(
+                  color: TossColors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.08), blurRadius: 12, offset: const Offset(0, 4))],
+                ),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: TossColors.amberSoft,
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                      alignment: Alignment.center,
+                      child: const TossGraphic(TossGraphicKind.catMascot, size: 24),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Row(
+                            children: [
+                              Text('냥캠', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: TossColors.ink700)),
+                              Spacer(),
+                              Text('방금', style: TextStyle(fontSize: 10.5, color: TossColors.ink500)),
+                            ],
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            secondEvent ? '치즈가 방석 위에서 잠들었어요' : '치즈가 장난감이랑 놀기 시작했어요',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: TossColors.ink900),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const Spacer(),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              for (final app in const [
+                (Color(0xFF3182F6), Icons.chat_bubble_rounded),
+                (Color(0xFF2EB875), Icons.phone_rounded),
+                (Color(0xFFFF9F2E), Icons.photo_rounded),
+                (Color(0xFF6B7CFF), Icons.explore_rounded),
+              ])
+                Container(
+                  width: 32,
+                  height: 32,
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  decoration: BoxDecoration(color: app.$1.withValues(alpha: 0.16), borderRadius: BorderRadius.circular(10)),
+                  child: Icon(app.$2, size: 17, color: app.$1),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 프리뷰 2: 앱 아이콘들이 있는 핸드폰 바탕화면 위에서 산책하는 치즈가 떠다니는 모습
 class _FloatingPreviewStage extends StatelessWidget {
   const _FloatingPreviewStage({required this.t});
   final double t;
 
   @override
   Widget build(BuildContext context) {
-    final scrollOffset = (t < 0.5 ? t * 2 : (1 - t) * 2) * 16;
+    final apps = const [
+      (Color(0xFF3182F6), Icons.chat_bubble_rounded, '메시지'),
+      (Color(0xFF2EB875), Icons.map_rounded, '지도'),
+      (Color(0xFFFF9F2E), Icons.photo_library_rounded, '사진'),
+      (Color(0xFFF05650), Icons.calendar_today_rounded, '캘린더'),
+      (Color(0xFF6B7CFF), Icons.music_note_rounded, '음악'),
+      (Color(0xFF333D4B), Icons.camera_alt_rounded, '카메라'),
+      (Color(0xFFFFB82E), Icons.lightbulb_rounded, '메모'),
+      (Color(0xFF4DA3FF), Icons.cloud_rounded, '날씨'),
+    ];
+    final hoverY = (t < 0.5 ? t * 2 : (1 - t) * 2) * 3.0;
+
     return Container(
-      color: TossColors.pageBg,
-      padding: const EdgeInsets.all(12),
+      decoration: const BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFFDCEBFF), Color(0xFFEAF6F0), Color(0xFFF4F6FA)],
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
       child: Stack(
         children: [
-          // 배경으로 깔린 가상 다른 앱 피드
-          Positioned.fill(
-            child: Transform.translate(
-              offset: Offset(0, -scrollOffset),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+          Column(
+            children: [
+              // 상단 상태바
+              const Row(
                 children: [
-                  for (final w in [0.7, 0.92, 0.84])
-                    Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: TossColors.white,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                  Text('9:41', style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: TossColors.ink900)),
+                  Spacer(),
+                  Icon(Icons.signal_cellular_alt_rounded, size: 12, color: TossColors.ink700),
+                  SizedBox(width: 3),
+                  Icon(Icons.wifi_rounded, size: 12, color: TossColors.ink700),
+                  SizedBox(width: 3),
+                  Icon(Icons.battery_full_rounded, size: 13, color: TossColors.ink700),
+                ],
+              ),
+              const SizedBox(height: 8),
+              // 바탕화면 앱 아이콘 4x2 그리드
+              Expanded(
+                child: GridView.count(
+                  crossAxisCount: 4,
+                  mainAxisSpacing: 6,
+                  crossAxisSpacing: 12,
+                  childAspectRatio: 0.95,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    for (final app in apps)
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          FractionallySizedBox(
-                            widthFactor: w * 0.55,
-                            child: Container(
-                              height: 8,
-                              decoration: BoxDecoration(
-                                color: TossColors.tileGray,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
+                          Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: app.$1,
+                              borderRadius: BorderRadius.circular(9),
+                              boxShadow: [BoxShadow(color: app.$1.withValues(alpha: 0.25), blurRadius: 4, offset: const Offset(0, 2))],
                             ),
+                            child: Icon(app.$2, size: 16, color: Colors.white),
                           ),
-                          const SizedBox(height: 6),
-                          FractionallySizedBox(
-                            widthFactor: w,
-                            child: Container(
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: TossColors.pageBg,
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                            ),
+                          const SizedBox(height: 2),
+                          Text(
+                            app.$3,
+                            style: const TextStyle(fontSize: 8.5, fontWeight: FontWeight.w600, color: TossColors.ink700),
                           ),
                         ],
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
+              // 하단 독(Dock) 바
+              Container(
+                height: 30,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (final c in const [Color(0xFF2EB875), Color(0xFF3182F6), Color(0xFFFF9F2E), Color(0xFF6B7CFF)])
+                      Container(
+                        width: 20,
+                        height: 20,
+                        decoration: BoxDecoration(color: c.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(6)),
+                      ),
+                  ],
+                ),
+              ),
+            ],
           ),
-          // 오른쪽 아래 한자리에 고정되어 배경 없이 떠 있는 치즈
-          const Positioned(
-            right: 2,
-            bottom: 0,
-            child: SizedBox(
-              width: 118,
-              height: 74,
-              child: AnimatedCatScene(mode: CatAnimMode.play, characterOnly: true),
+          // 바탕화면 앱들 위 한자리에 배경 없이 떠서 산책 걸어다니는 치즈
+          Positioned(
+            right: 8,
+            bottom: 22 + hoverY,
+            child: const SizedBox(
+              width: 126,
+              height: 80,
+              child: AnimatedCatScene(mode: CatAnimMode.walk, characterOnly: true),
             ),
           ),
           Positioned(
-            left: 4,
-            bottom: 4,
+            left: 2,
+            bottom: 34,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               decoration: BoxDecoration(
@@ -969,8 +1136,8 @@ class _FloatingPreviewStage extends StatelessWidget {
                 borderRadius: BorderRadius.circular(99),
               ),
               child: const Text(
-                '다른 앱 위 한자리에 고정',
-                style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w600, color: TossColors.white),
+                '바탕화면 위 · 산책하는 치즈',
+                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: TossColors.white),
               ),
             ),
           ),
@@ -994,13 +1161,12 @@ class _LockScreenPreviewStage extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF1A2230), Color(0xFF283347)],
+          colors: [Color(0xFF192231), Color(0xFF27344A)],
         ),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
       child: Column(
         children: [
-          // 상단 다이나믹 아일랜드 / 상태 칩
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
@@ -1037,27 +1203,37 @@ class _LockScreenPreviewStage extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.lock_outline_rounded, size: 11, color: Colors.white.withValues(alpha: 0.72)),
+              const SizedBox(width: 4),
+              Text(
+                '12월 10일 목요일 · 잠금화면',
+                style: TextStyle(fontSize: 10.5, color: Colors.white.withValues(alpha: 0.72), fontWeight: FontWeight.w500),
+              ),
+            ],
+          ),
           const Text(
             '09:41',
-            style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: TossColors.white, letterSpacing: -0.5),
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: TossColors.white, letterSpacing: -0.5, height: 1.15),
           ),
           const Spacer(),
-          // 잠금화면 카드
           Container(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(9),
             decoration: BoxDecoration(
               color: const Color(0xE6191F28),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
             ),
             child: Row(
               children: [
                 ClipRRect(
                   borderRadius: BorderRadius.circular(10),
                   child: const SizedBox(
-                    width: 76,
-                    height: 44,
+                    width: 72,
+                    height: 42,
                     child: AnimatedCatScene(mode: CatAnimMode.play),
                   ),
                 ),
@@ -1073,13 +1249,22 @@ class _LockScreenPreviewStage extends StatelessWidget {
                       const SizedBox(height: 2),
                       Text(
                         '거실 · 3분 1${2 + sec}초째',
-                        style: TextStyle(fontSize: 11, color: Colors.white.withValues(alpha: 0.72)),
+                        style: TextStyle(fontSize: 10.5, color: Colors.white.withValues(alpha: 0.72)),
                       ),
                     ],
                   ),
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Icon(Icons.flashlight_on_rounded, size: 13, color: Colors.white.withValues(alpha: 0.55)),
+              Container(width: 64, height: 3, decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.45), borderRadius: BorderRadius.circular(99))),
+              Icon(Icons.camera_alt_rounded, size: 13, color: Colors.white.withValues(alpha: 0.55)),
+            ],
           ),
         ],
       ),

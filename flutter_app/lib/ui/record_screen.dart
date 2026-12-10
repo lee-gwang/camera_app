@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../home/home_models.dart';
 import '../home/home_store.dart';
-import '../pairing/pairing_store.dart';
 import 'cat_scene.dart';
 import 'toss_design.dart';
 
@@ -61,12 +60,11 @@ class _RecordScreenState extends State<RecordScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final pairing = PairingStore.instance;
     return Scaffold(
       backgroundColor: TossColors.white,
       body: SafeArea(
         child: ListenableBuilder(
-          listenable: Listenable.merge([store, pairing]),
+          listenable: store,
           builder: (context, _) {
             if (!store.ready) {
               return Center(
@@ -81,9 +79,8 @@ class _RecordScreenState extends State<RecordScreen> {
             }
             final segs = store.segmentsOn(_day);
             final totals = store.totalsOn(_day);
-            final aiOn = pairing.aiEnabled;
             return ListView(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
               children: [
                 // 상단 날짜 줄 (참고 PNG의 "12월 9일 수요일" 위치·톤)
                 Row(
@@ -128,46 +125,19 @@ class _RecordScreenState extends State<RecordScreen> {
                 const SizedBox(height: 8),
                 _Headline(isToday: _isToday, totals: totals),
                 if (_isToday) ...[
-                  const SizedBox(height: 18),
-                  _AiModeBanner(
-                    aiEnabled: aiOn,
-                    onToggle: () => pairing.setAiEnabled(!aiOn),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      for (final (i, s) in PetStatus.buttons.indexed) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        Expanded(child: _StatusTile(s)),
+                      ],
+                    ],
                   ),
-                  const SizedBox(height: 12),
-                  if (aiOn)
-                    Row(
-                      children: [
-                        for (final (i, s) in PetStatus.buttons.indexed) ...[
-                          if (i > 0) const SizedBox(width: 10),
-                          Expanded(child: _StatusTile(s)),
-                        ],
-                      ],
-                    )
-                  else ...[
-                    Row(
-                      children: [
-                        Expanded(child: _StatusTile(PetStatus.sleep)),
-                        const SizedBox(width: 10),
-                        Expanded(child: _StatusTile(PetStatus.play)),
-                        const SizedBox(width: 10),
-                        Expanded(child: _StatusTile(PetStatus.home)),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(child: _StatusTile(PetStatus.walk)),
-                        const SizedBox(width: 10),
-                        Expanded(child: _StatusTile(PetStatus.bath)),
-                        const SizedBox(width: 10),
-                        Expanded(child: _StatusTile(PetStatus.hospital)),
-                      ],
-                    ),
-                  ],
                 ],
-                const SizedBox(height: 24),
+                const SizedBox(height: 16),
                 const Divider(height: 1, color: TossColors.divider),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 if (segs.isEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 36),
@@ -308,7 +278,7 @@ class _StatusTile extends StatelessWidget {
     return Material(
       color: current ? TossColors.blueTile : TossColors.tileGray,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(18),
         side: BorderSide(color: current ? TossColors.blue : Colors.transparent, width: 1.8),
       ),
       clipBehavior: Clip.antiAlias,
@@ -320,11 +290,11 @@ class _StatusTile extends StatelessWidget {
                 store.setStatus(s);
               },
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 17),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           child: Column(
             children: [
-              TossGraphic(s.graphic, size: 34),
-              const SizedBox(height: 8),
+              TossGraphic(s.graphic, size: 32),
+              const SizedBox(height: 6),
               Text(
                 s.label,
                 style: TextStyle(
@@ -566,57 +536,4 @@ String _sinceText(DateTime t) {
   final now = DateTime.now();
   final sameDay = t.year == now.year && t.month == now.month && t.day == now.day;
   return sameDay ? clockText(t) : '${t.month}/${t.day} ${clockText(t)}';
-}
-
-class _AiModeBanner extends StatelessWidget {
-  const _AiModeBanner({required this.aiEnabled, required this.onToggle});
-
-  final bool aiEnabled;
-  final VoidCallback onToggle;
-
-  @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        decoration: BoxDecoration(
-          color: aiEnabled ? TossColors.blueSoft : TossColors.tileGray,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            TossGraphic(
-              aiEnabled ? TossGraphicKind.previewSpark : TossGraphicKind.statusSleep,
-              size: 20,
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                aiEnabled
-                    ? 'AI 켜짐 · 낮잠·놀이는 자동 인식, 산책·병원은 직접 선택'
-                    : 'AI 꺼짐 · 잠·놀기·산책·병원을 직접 눌러 설정해요',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: aiEnabled ? TossColors.blueText : TossColors.ink700,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: onToggle,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Text(
-                  aiEnabled ? '끄기' : 'AI 켜기',
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: TossColors.blue,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      );
 }

@@ -70,7 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   }
 
   int get _activeFeatureCount {
-    var count = pairing.aiEnabled ? 1 : 0;
+    var count = (pairing.aiEnabled ? 1 : 0) + (pairing.behaviorNotifEnabled ? 1 : 0);
     if (Platform.isAndroid) {
       if (_androidFloating) count++;
       if (_androidLiveUpdate) count++;
@@ -234,8 +234,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   graphic: TossGraphicKind.previewSpark,
                   title: '기능 켜기 · 끄기',
                   subtitle: Platform.isAndroid
-                      ? 'AI 자동 인식 · 떠다니는 치즈 · 잠금화면 · 위젯'
-                      : 'AI 자동 인식 · 떠다니는 치즈 · 잠금화면 현황',
+                      ? 'AI 인식 · 행동 알림 · 떠다니는 치즈 · 위젯'
+                      : 'AI 인식 · 행동 알림 · 잠금화면 현황',
                   trailingText: '$_activeFeatureCount개 켜짐',
                   highlightTrailing: _activeFeatureCount > 0,
                   onTap: _openFeatureSettings,

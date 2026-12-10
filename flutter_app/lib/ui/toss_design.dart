@@ -205,6 +205,7 @@ enum TossGraphicKind {
   widgetGrid,
   roleSwitch,
   previewSpark,
+  pushBell,
 }
 
 /// 투명 배경 위에 부드러운 매트 그라데이션으로 그리는 Toss 스타일 벡터 아이콘 위젯.
@@ -286,6 +287,8 @@ class _TossGraphicPainter extends CustomPainter {
         _drawRoleSwitch(c);
       case TossGraphicKind.previewSpark:
         _drawPreviewSpark(c);
+      case TossGraphicKind.pushBell:
+        _drawPushBell(c);
     }
     c.restore();
   }
@@ -672,6 +675,18 @@ class _TossGraphicPainter extends CustomPainter {
     c.drawCircle(const Offset(20, 24), 6.5, _fill(const Color(0xFFFFA940)));
     c.drawCircle(const Offset(32, 19), 3.2, _fill(TossColors.blue));
     _rrect(c, 28, 26, 8, 3.2, 1.6, _fill(const Color(0xFFB8C4D4)));
+  }
+
+  /// 24) 행동 푸시 알림 벨 아이콘
+  static void _drawPushBell(Canvas c) {
+    c.drawCircle(const Offset(24, 37.5), 3.5, _fill(const Color(0xFFE07D16)));
+    c.drawPath(
+      _p('M24 9.5C17.4 9.5 12.5 14.4 12.5 21V28.5L9.5 33.2C9.1 33.9 9.6 34.8 10.4 34.8H37.6'
+          'C38.4 34.8 38.9 33.9 38.5 33.2L35.5 28.5V21C35.5 14.4 30.6 9.5 24 9.5Z'),
+      _grad(const Offset(12, 10), const Offset(36, 35), const Color(0xFFFFCA62), const Color(0xFFF0932B)),
+    );
+    c.drawCircle(const Offset(33.5, 13.5), 4.5, _fill(TossColors.red));
+    c.drawCircle(const Offset(33.5, 13.5), 1.8, _fill(Colors.white));
   }
 
   @override
