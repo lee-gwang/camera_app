@@ -166,4 +166,48 @@ abstract final class CloudSignaling {
       await sub.cancel();
     }
   }
+
+  // ---- 개발자 AI 모드: 실시간 AI 감지 상태 공유 (rooms/{room}/viewers/ai-state-v1) ----
+
+  static const _aiDocId = 'ai-state-v1';
+
+  static Future<void> publishAiState(
+    PairInfo info, {
+    required bool detected,
+    required String mode,
+    required String cameraName,
+  }) async {
+    if (!isAvailable) return;
+    if (FirebaseAuth.instance.currentUser == null) {
+      try {
+        await FirebaseAuth.instance.signInAnonymously();
+      } catch (_) {
+        return;
+      }
+    }
+    try {
+      await _viewerCol(info).doc(_aiDocId).set({
+        'name': 'AI',
+        'device': detected ? mode : 'none',
+        'error': detected ? 'detected' : 'none',
+        'cameraName': cameraName.length > 40 ? cameraName.substring(0, 40) : cameraName,
+        'at': DateTime.now().millisecondsSinceEpoch,
+      });
+    } catch (e) {
+      debugPrint('CloudSignaling.publishAiState failed: $e');
+    }
+  }
+
+  static Stream<({bool detected, String mode, String cameraName, int atMs})?> watchAiState(PairInfo info) {
+    if (!isAvailable) return const Stream.empty();
+    return _viewerCol(info).doc(_aiDocId).snapshots().map((snap) {
+      final d = snap.data();
+      if (d == null) return null;
+      final atMs = (d['at'] as num?)?.toInt() ?? 0;
+      final mode = (d['device'] as String?) ?? 'none';
+      final detected = d['error'] == 'detected' && mode != 'none';
+      final cam = (d['cameraName'] as String?) ?? info.name;
+      return (detected: detected, mode: mode, cameraName: cam, atMs: atMs);
+    });
+  }
 }

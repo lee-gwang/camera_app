@@ -462,8 +462,11 @@ class _StatusBannerState extends State<StatusBanner> {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: HomeStore.instance,
         builder: (context, _) {
-          final s = HomeStore.instance.status;
-          final animMode = s == null ? CatAnimMode.sleep : CatAnimMode.fromKey(s.status.name);
+          final home = HomeStore.instance;
+          final s = home.status;
+          final animMode = home.aiDeveloperMode
+              ? CatAnimMode.fromKey(home.effectiveAnimModeKey)
+              : (s == null ? CatAnimMode.sleep : CatAnimMode.fromKey(s.status.name));
           return Material(
             color: TossColors.white,
             borderRadius: BorderRadius.circular(22),
@@ -490,7 +493,9 @@ class _StatusBannerState extends State<StatusBanner> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            s == null ? '아직 기록된 상태가 없어요' : '지금 ${s.status.nowText}',
+                            home.aiDeveloperMode
+                                ? (home.aiLiveDetected ? 'AI 감지 · ${animMode.badgeLabel}' : '산책 중 (AI 대기 기본값)')
+                                : (s == null ? '아직 기록된 상태가 없어요' : '지금 ${s.status.nowText}'),
                             style: const TextStyle(
                               fontWeight: FontWeight.w700,
                               fontSize: 17.5,
@@ -500,16 +505,36 @@ class _StatusBannerState extends State<StatusBanner> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            s == null
-                                ? '눌러서 산책·집·목욕·병원 기록을 시작해요'
-                                : '${_sinceText(s.since)}부터 · ${durationText(DateTime.now().difference(s.since))}째'
-                                    ' · ${s.byAi ? '자동 기록' : s.byName}',
+                            home.aiDeveloperMode
+                                ? (home.aiLiveDetected
+                                    ? '${home.aiLiveCameraName} · 카메라 AI와 실시간 연동 중'
+                                    : '미감지 상태라 기본 자세(산책)를 보여줘요')
+                                : (s == null
+                                    ? '눌러서 산책·집·목욕·병원 기록을 시작해요'
+                                    : '${_sinceText(s.since)}부터 · ${durationText(DateTime.now().difference(s.since))}째'
+                                        ' · ${s.byAi ? '자동 기록' : s.byName}'),
                             style: const TextStyle(color: TossColors.ink500, fontSize: 13.5),
                           ),
                         ],
                       ),
                     ),
-                    if (s != null)
+                    if (home.aiDeveloperMode)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        decoration: BoxDecoration(
+                          color: home.aiLiveDetected ? TossColors.blueSoft : TossColors.tileGray,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Text(
+                          home.aiLiveDetected ? 'AI 연결' : '기본 산책',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: home.aiLiveDetected ? TossColors.blueText : TossColors.ink600,
+                          ),
+                        ),
+                      )
+                    else if (s != null)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                         decoration: BoxDecoration(

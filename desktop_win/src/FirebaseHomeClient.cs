@@ -422,6 +422,33 @@ namespace CatCamDesktop
                 }
             }
 
+            if (snap.Cameras.Count > 0)
+            {
+                try
+                {
+                    string aiRaw = await GetFirestoreDocRawAsync("rooms/" + snap.Cameras[0].Id + "/viewers/ai-state-v1");
+                    if (!string.IsNullOrEmpty(aiRaw))
+                    {
+                        var aiDoc = Json.Deserialize<Dictionary<string, object>>(aiRaw);
+                        var aiFields = GetDictObj(aiDoc, "fields");
+                        if (aiFields != null)
+                        {
+                            string mode = ReadFsString(aiFields, "device");
+                            string errState = ReadFsString(aiFields, "error");
+                            long atMs = ReadFsInt(aiFields, "at");
+                            string camName = ReadFsString(aiFields, "cameraName");
+                            long nowMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+                            bool fresh = errState == "detected" && !string.IsNullOrEmpty(mode) && mode != "none" && atMs > 0 && (nowMs - atMs) < 15000;
+                            snap.AiLiveDetected = fresh;
+                            snap.AiLiveMode = fresh ? mode : "walk";
+                            snap.AiLiveAtMs = atMs;
+                            snap.AiLiveCameraName = camName;
+                        }
+                    }
+                }
+                catch { }
+            }
+
             return snap;
         }
 

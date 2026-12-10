@@ -79,7 +79,11 @@ class FloatingCatService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        CatStatusStore.load(applicationContext)
+        val st = CatStatusStore.load(applicationContext)
+        if (!st.isViewerMode) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         ServiceCompat.startForeground(
             this, NOTIFICATION_ID, buildNotification(),
             if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0,
@@ -216,8 +220,12 @@ private class FloatingCatView(
     override fun onDraw(canvas: Canvas) {
         CatSceneRenderer.ensurePartsLoaded(context)
         val st = CatStatusStore.state.value
+        if (!st.isViewerMode) {
+            FloatingCatService.stop(context)
+            return
+        }
         val s = width / CatSceneRenderer.OVERLAY_WIDTH
-        val mode = CatSceneRenderer.modeOf(st.animMode)
+        val mode = CatSceneRenderer.modeOf(CatStatusStore.resolvedAnimMode(st))
         canvas.save()
         canvas.scale(s, s)
         CatSceneRenderer.drawCharacterOnly(

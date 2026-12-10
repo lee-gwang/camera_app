@@ -298,6 +298,10 @@ namespace CatCamDesktop
         public string StatusByName { get; set; }
         public long StatusAtMs { get; set; }
         public bool StatusByAi { get; set; }
+        public bool AiLiveDetected { get; set; }
+        public string AiLiveMode { get; set; }
+        public long AiLiveAtMs { get; set; }
+        public string AiLiveCameraName { get; set; }
         public List<string> MemberNames { get; set; }
         public List<PairCameraInfo> Cameras { get; set; }
         public Dictionary<string, long> Totals { get; set; }
@@ -321,6 +325,7 @@ namespace CatCamDesktop
         public double CatScale { get; set; }
         public bool Topmost { get; set; }
         public bool AutoStart { get; set; }
+        public bool AiDeveloperMode { get; set; }
         public string ManualMode { get; set; }
         public string CatSkin { get; set; }
         public string CatBreed { get; set; }
@@ -335,6 +340,7 @@ namespace CatCamDesktop
             CatScale = 1.0;
             Topmost = true;
             AutoStart = false;
+            AiDeveloperMode = false;
             ManualMode = "play";
             CatSkin = "nanobanana";
             CatBreed = "cheese_tabby";

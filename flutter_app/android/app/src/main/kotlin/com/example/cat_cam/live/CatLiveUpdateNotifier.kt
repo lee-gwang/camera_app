@@ -49,8 +49,9 @@ object CatLiveUpdateNotifier {
         nm.createNotificationChannel(channel)
     }
 
-    /** 알림 권한이 있고 Live Update가 켜져 있을 때만 알림을 띄울 수 있다. */
+    /** 알림 권한이 있고 Live Update가 켜져 있고 보는 폰 모드일 때만 알림을 띄울 수 있다. */
     fun canShow(context: Context, status: CatStatus): Boolean {
+        if (!status.isViewerMode) return false
         if (!status.liveUpdateEnabled) return false
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -103,9 +104,13 @@ object CatLiveUpdateNotifier {
         return builder.build()
     }
 
+    fun cancel(context: Context) {
+        NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
+    }
+
     fun update(context: Context, status: CatStatus) {
         val nm = NotificationManagerCompat.from(context)
-        if (!status.liveUpdateEnabled) {
+        if (!status.isViewerMode || !status.liveUpdateEnabled) {
             nm.cancel(NOTIFICATION_ID)
             return
         }

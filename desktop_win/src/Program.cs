@@ -188,11 +188,16 @@ namespace CatCamDesktop
             _catWin.OpenCameraRequested += OpenPrimaryCamera;
             _catWin.ManualModeSelected += delegate(CatAnimMode mode)
             {
+                if (_cfg.AiDeveloperMode) return;
                 _cfg.ManualMode = mode.ToString().ToLowerInvariant();
                 ConfigStore.Save(_cfg);
                 _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode));
                 _dashWin.UpdateSnapshot(_latestSnap, mode, CatStatusHelper.DisplayTitle(_cfg.ManualMode, mode));
                 _dashWin.SyncPreviewMode(mode);
+            };
+            _dashWin.AiDeveloperModeChanged += delegate
+            {
+                ApplyCurrentDisplayState();
             };
             Action<CatSkin> applySkin = delegate(CatSkin skin)
             {
@@ -257,8 +262,7 @@ namespace CatCamDesktop
             _catWin.Show();
             LogTrace("CatWin shown at " + _catWin.Left + "," + _catWin.Top + " size=" + _catWin.Width + "x" + _catWin.Height);
 
-            CatAnimMode initMode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
-            _dashWin.UpdateSnapshot(null, initMode, CatStatusHelper.DisplayTitle(_cfg.ManualMode, initMode));
+            ApplyCurrentDisplayState();
 
             if (!string.IsNullOrEmpty(_cfg.HomeId))
             {
@@ -301,13 +305,41 @@ namespace CatCamDesktop
                     return;
                 }
                 _latestSnap = snap;
-                CatAnimMode mode = CatStatusHelper.FromPetStatus(snap.StatusKey);
-                string title = CatStatusHelper.DisplayTitle(snap.StatusKey, mode);
-                _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode));
-                _dashWin.UpdateSnapshot(snap, mode, title);
+                ApplyCurrentDisplayState();
                 LogTrace("PollHome ok status=" + snap.StatusKey + " cams=" + snap.Cameras.Count + " catSize=" + _catWin.ActualWidth + "x" + _catWin.ActualHeight + " dashVis=" + _dashWin.IsVisible);
             }
             catch (Exception ex) { LogTrace("PollHome err=" + ex.Message); }
+        }
+
+        private void ApplyCurrentDisplayState()
+        {
+            if (_cfg.AiDeveloperMode)
+            {
+                bool aiActive = _latestSnap != null && _latestSnap.AiLiveDetected;
+                CatAnimMode mode = aiActive
+                    ? CatStatusHelper.FromPetStatus(_latestSnap.AiLiveMode)
+                    : CatAnimMode.Walk;
+                string title = aiActive
+                    ? "AI 감지: " + CatStatusHelper.DisplayTitle(_latestSnap.AiLiveMode, mode)
+                    : "산책 중 (AI 대기 기본값)";
+                _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode));
+                _dashWin.UpdateSnapshot(_latestSnap, mode, title);
+                return;
+            }
+
+            if (_latestSnap != null && !string.IsNullOrEmpty(_latestSnap.HomeId))
+            {
+                CatAnimMode mode = CatStatusHelper.FromPetStatus(_latestSnap.StatusKey);
+                string title = CatStatusHelper.DisplayTitle(_latestSnap.StatusKey, mode);
+                _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode));
+                _dashWin.UpdateSnapshot(_latestSnap, mode, title);
+            }
+            else
+            {
+                CatAnimMode initMode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
+                _catWin.SetDisplayStatus(initMode, CatStatusHelper.ShortLabel(initMode));
+                _dashWin.UpdateSnapshot(null, initMode, CatStatusHelper.DisplayTitle(_cfg.ManualMode, initMode));
+            }
         }
 
         private void ShowDashboard()

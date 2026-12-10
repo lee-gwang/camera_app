@@ -98,7 +98,24 @@ class _FeatureSettingsScreenState extends State<FeatureSettingsScreen> with Widg
                   ),
                 ),
 
-                // 1. AI 행동 자동 인식
+                // 1. 개발자 AI 모드 (카메라 AI 인식과 고양이 상태를 1:1 연결, 미감지 시 기본값 산책)
+                _FeatureToggleCard(
+                  graphic: TossGraphicKind.previewSpark,
+                  title: '개발자 AI 모드',
+                  badgeText: 'DEV',
+                  subtitle: pairing.aiDeveloperMode
+                      ? '켜짐 · 카메라 AI 감지만 고양이에 반영 (미감지 시 산책)'
+                      : '카메라 AI가 행동을 인식할 때만 연결해요 (미감지 시 산책)',
+                  value: pairing.aiDeveloperMode,
+                  onInfo: () => showFeatureInfoPreview(context, FeatureInfoKind.aiDev),
+                  onChanged: (on) {
+                    pairing.setAiDeveloperMode(on);
+                    _refreshNative();
+                  },
+                ),
+                const SizedBox(height: 12),
+
+                // 2. AI 행동 자동 인식
                 _FeatureToggleCard(
                   graphic: TossGraphicKind.previewSpark,
                   title: 'AI 행동 자동 인식',
@@ -145,8 +162,9 @@ class _FeatureSettingsScreenState extends State<FeatureSettingsScreen> with Widg
                     },
                     footer: _floating
                         ? _AnimModeSelectorInline(
-                            current: _animMode,
+                            current: pairing.aiDeveloperMode ? CatAnimMode.fromKey(_androidStatus.animMode) : _animMode,
                             aiEnabled: pairing.aiEnabled,
+                            aiDeveloperMode: pairing.aiDeveloperMode,
                             onSelect: _selectAnimMode,
                           )
                         : null,
@@ -580,11 +598,13 @@ class _AnimModeSelectorInline extends StatelessWidget {
   const _AnimModeSelectorInline({
     required this.current,
     required this.aiEnabled,
+    this.aiDeveloperMode = false,
     required this.onSelect,
   });
 
   final CatAnimMode current;
   final bool aiEnabled;
+  final bool aiDeveloperMode;
   final ValueChanged<CatAnimMode> onSelect;
 
   @override
@@ -617,9 +637,11 @@ class _AnimModeSelectorInline extends StatelessWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          aiEnabled
-                              ? 'AI가 낮잠·놀이를 자동 전환하고, 산책·병원도 직접 고를 수 있어요'
-                              : '원하는 동작을 직접 골라 화면에 띄울 수 있어요',
+                          aiDeveloperMode
+                              ? '개발자 AI 모드 켜짐 · 카메라 AI 감지 시 자동 전환 (미감지 시 산책)'
+                              : aiEnabled
+                                  ? 'AI가 낮잠·놀이를 자동 전환하고, 산책·병원도 직접 고를 수 있어요'
+                                  : '원하는 동작을 직접 골라 화면에 띄울 수 있어요',
                           style: const TextStyle(fontSize: 11.5, color: TossColors.ink500, height: 1.35),
                         ),
                       ],
@@ -642,7 +664,7 @@ class _AnimModeSelectorInline extends StatelessWidget {
                               borderRadius: BorderRadius.circular(10),
                               clipBehavior: Clip.antiAlias,
                               child: InkWell(
-                                onTap: () => onSelect(CatAnimMode.values[i]),
+                                onTap: aiDeveloperMode ? null : () => onSelect(CatAnimMode.values[i]),
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
                                   child: Text(
@@ -674,7 +696,7 @@ class _AnimModeSelectorInline extends StatelessWidget {
 
 // ---------------- macOS 설정 스타일 움직이는 플로팅 (i) 설명 모달 ----------------
 
-enum FeatureInfoKind { aiAuto, behaviorPush, floatingCat, lockScreen, homeWidget }
+enum FeatureInfoKind { aiDev, aiAuto, behaviorPush, floatingCat, lockScreen, homeWidget }
 
 Future<void> showFeatureInfoPreview(BuildContext context, FeatureInfoKind kind) => showGeneralDialog<void>(
       context: context,
@@ -712,6 +734,12 @@ class _FeatureInfoFloatingDialogState extends State<_FeatureInfoFloatingDialog> 
   @override
   Widget build(BuildContext context) {
     final (title, badge, desc, note) = switch (widget.kind) {
+      FeatureInfoKind.aiDev => (
+          '개발자 AI 모드',
+          'AI 1:1 연동',
+          '켜 두면 카메라 폰 AI가 실제 행동을 감지한 동안만 잠자기·놀이·목욕 등 고양이 자세가 바뀌어요. 감지되지 않은 기본 대기 상태에서는 산책 모습으로 보여요.',
+          '나중에 미감지(대기) 전용 기본 자세 이미지를 추가할 예정이에요.',
+        ),
       FeatureInfoKind.aiAuto => (
           'AI 행동 자동 인식',
           '공기계 온디바이스',
@@ -831,7 +859,7 @@ class _FeatureInfoFloatingDialogState extends State<_FeatureInfoFloatingDialog> 
   }
 
   Widget _buildStage(FeatureInfoKind kind, double t) => switch (kind) {
-        FeatureInfoKind.aiAuto => _AiPreviewStage(t: t),
+        FeatureInfoKind.aiDev || FeatureInfoKind.aiAuto => _AiPreviewStage(t: t),
         FeatureInfoKind.behaviorPush => _BehaviorPushPreviewStage(t: t),
         FeatureInfoKind.floatingCat => _FloatingPreviewStage(t: t),
         FeatureInfoKind.lockScreen => _LockScreenPreviewStage(t: t),

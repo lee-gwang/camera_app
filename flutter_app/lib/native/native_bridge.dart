@@ -42,6 +42,16 @@ abstract final class NativeBridge {
   /// 코드 벡터 고양이 품종(cheese_tabby .. sphynx)을 위젯·오버레이·Live Activity에 반영한다.
   static Future<void> setCatBreed(String breedId) => _call<void>('setCatBreed', breedId);
 
+  /// 현재 기기가 보는 폰(viewer)인지 여부를 네이티브(플로팅·위젯·알림·Live Activity·PIP)에 알린다.
+  static Future<void> setViewerMode(bool isViewer) => _call<void>('setViewerMode', isViewer);
+
+  /// 개발자 AI 모드 켜기/끄기 (켜면 카메라 AI 인식 시에만 해당 동작, 미감지 시 산책 기본값).
+  static Future<void> setAiDeveloperMode(bool on) => _call<void>('setAiDeveloperMode', on);
+
+  /// 실시간 AI 감지 상태(감지 여부·동작)를 네이티브 오버레이/위젯/알림에 보낸다.
+  static Future<void> updateAiDetection({required bool detected, required String mode}) =>
+      _call<void>('updateAiDetection', {'detected': detected, 'mode': mode});
+
   // ---- 안드로이드: 감지 상태·위젯·Live Update·떠다니는 고양이 ----
 
   static Future<CatStatus> status() async {
@@ -127,6 +137,8 @@ class CatStatus {
     this.animMode = 'play',
     this.catSkin = 'nanobanana',
     this.catBreed = 'cheese_tabby',
+    this.isViewerMode = true,
+    this.aiDeveloperMode = false,
   });
 
   factory CatStatus.fromMap(Map<Object?, Object?> m) => CatStatus(
@@ -140,6 +152,8 @@ class CatStatus {
         animMode: (m['animMode'] as String?) ?? 'play',
         catSkin: (m['catSkin'] as String?) ?? 'nanobanana',
         catBreed: (m['catBreed'] as String?) ?? 'cheese_tabby',
+        isViewerMode: m['isViewerMode'] != false,
+        aiDeveloperMode: m['aiDeveloperMode'] == true,
       );
 
   final bool detected;
@@ -152,6 +166,8 @@ class CatStatus {
   final String animMode;
   final String catSkin;
   final String catBreed;
+  final bool isViewerMode;
+  final bool aiDeveloperMode;
 }
 
 /// "방금 전", "3분 전" 같은 상대 시간.

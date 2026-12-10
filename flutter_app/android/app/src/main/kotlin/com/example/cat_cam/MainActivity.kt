@@ -68,7 +68,7 @@ class MainActivity : FlutterActivity() {
                             0L,
                             96,
                             cur.cameraName,
-                            CatSceneRenderer.modeOf(cur.animMode),
+                            CatSceneRenderer.modeOf(CatStatusStore.resolvedAnimMode(cur)),
                             skin = cur.catSkin,
                             breed = cur.catBreed,
                         )
@@ -91,6 +91,23 @@ class MainActivity : FlutterActivity() {
                 }
                 "setAnimMode" -> lifecycleScope.launch {
                     CatStatusStore.setAnimMode(context, call.arguments as? String ?: "play")
+                    result.success(null)
+                }
+                "setViewerMode" -> lifecycleScope.launch {
+                    val on = call.arguments as? Boolean ?: false
+                    CatStatusStore.setViewerMode(context, on)
+                    result.success(null)
+                }
+                "setAiDeveloperMode" -> lifecycleScope.launch {
+                    val on = call.arguments as? Boolean ?: false
+                    CatStatusStore.setAiDeveloperMode(context, on)
+                    result.success(null)
+                }
+                "updateAiDetection" -> lifecycleScope.launch {
+                    val m = call.arguments as? Map<*, *>
+                    val detected = m?.get("detected") as? Boolean ?: false
+                    val mode = m?.get("mode") as? String ?: "walk"
+                    CatStatusStore.updateAiDetection(context, detected, mode)
                     result.success(null)
                 }
                 "setCatSkin" -> lifecycleScope.launch {
@@ -129,7 +146,11 @@ class MainActivity : FlutterActivity() {
                 }
                 "floatingCatRunning" -> result.success(FloatingCatService.running.value)
                 "startFloatingCat" -> {
-                    if (FloatingCatService.canDraw(context)) {
+                    val cur = CatStatusStore.load(context)
+                    if (!cur.isViewerMode) {
+                        FloatingCatService.stop(context)
+                        result.success(false)
+                    } else if (FloatingCatService.canDraw(context)) {
                         FloatingCatService.start(context)
                         result.success(true)
                     } else {
@@ -168,9 +189,11 @@ class MainActivity : FlutterActivity() {
             "liveUpdateEnabled" to s.liveUpdateEnabled,
             "snapshotPath" to if (file.exists()) file.absolutePath else null,
             "snapshotVersion" to s.snapshotVersion,
-            "animMode" to s.animMode,
+            "animMode" to CatStatusStore.resolvedAnimMode(s),
             "catSkin" to s.catSkin,
             "catBreed" to s.catBreed,
+            "isViewerMode" to s.isViewerMode,
+            "aiDeveloperMode" to s.aiDeveloperMode,
         )
     }
 

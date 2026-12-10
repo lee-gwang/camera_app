@@ -38,6 +38,14 @@ data class CatStatus(
     val catSkin: String = "nanobanana",
     /** 코드 벡터 고양이 품종 ID (cheese_tabby .. sphynx). */
     val catBreed: String = "cheese_tabby",
+    /** 현재 기기가 '보는 폰(viewer)' 역할인지 여부. 카메라/미지정 모드에서는 플로팅/위젯/라이브 알림을 끈다. */
+    val isViewerMode: Boolean = false,
+    /** 개발자 AI 모드: 켜져 있으면 실시간 AI 감지만 반영하고, 미감지 시 'walk'(산책) 기본값. */
+    val aiDeveloperMode: Boolean = false,
+    /** 실시간 카메라 AI 감지 여부. */
+    val aiDetected: Boolean = false,
+    /** 실시간 카메라 AI 감지 동작 모드. */
+    val aiAnimMode: String = "walk",
 )
 
 /**
@@ -62,6 +70,10 @@ object CatStatusStore {
     private const val KEY_ANIM_MODE = "anim_mode"
     private const val KEY_CAT_SKIN = "cat_skin"
     private const val KEY_CAT_BREED = "cat_breed"
+    private const val KEY_VIEWER_MODE = "is_viewer_mode"
+    private const val KEY_AI_DEV_MODE = "ai_developer_mode"
+    private const val KEY_AI_DETECTED = "ai_detected"
+    private const val KEY_AI_ANIM_MODE = "ai_anim_mode"
     private const val SNAPSHOT_FILE = "latest_snapshot.jpg"
 
     fun normalizeSkin(raw: String?): String = if (raw == "classic") "classic" else "nanobanana"
@@ -87,6 +99,10 @@ object CatStatusStore {
             animMode = p.getString(KEY_ANIM_MODE, "play") ?: "play",
             catSkin = normalizeSkin(p.getString(KEY_CAT_SKIN, "nanobanana")),
             catBreed = normalizeBreed(p.getString(KEY_CAT_BREED, "cheese_tabby")),
+            isViewerMode = p.getBoolean(KEY_VIEWER_MODE, false),
+            aiDeveloperMode = p.getBoolean(KEY_AI_DEV_MODE, false),
+            aiDetected = p.getBoolean(KEY_AI_DETECTED, false),
+            aiAnimMode = p.getString(KEY_AI_ANIM_MODE, "walk") ?: "walk",
         )
         _state.value = status
         return status
@@ -193,7 +209,7 @@ object CatStatusStore {
                 0L,
                 prev.confidence.coerceAtLeast(95),
                 prev.cameraName,
-                CatSceneRenderer.modeOf(prev.animMode),
+                CatSceneRenderer.modeOf(resolvedAnimMode(prev)),
                 skin = norm,
                 breed = prev.catBreed,
             )
@@ -218,7 +234,7 @@ object CatStatusStore {
                 0L,
                 prev.confidence.coerceAtLeast(95),
                 prev.cameraName,
-                CatSceneRenderer.modeOf(prev.animMode),
+                CatSceneRenderer.modeOf(resolvedAnimMode(prev)),
                 skin = prev.catSkin,
                 breed = normBreed,
             )
@@ -238,6 +254,49 @@ object CatStatusStore {
         refreshSurfaces(app, next)
     }
 
+    /** 보는 폰(true) ↔ 카메라/미지정(false) 역할 전환. 카메라 폰일 때는 오버레이·잠금화면 알림·티커를 모두 끈다. */
+    suspend fun setViewerMode(context: Context, viewer: Boolean) {
+        val app = context.applicationContext
+        val prev = load(app)
+        if (prev.isViewerMode == viewer) {
+            if (!viewer) {
+                com.example.cat_cam.live.FloatingCatService.stop(app)
+                CatLiveTickerService.stop(app)
+                CatLiveUpdateNotifier.cancel(app)
+            }
+            return
+        }
+        val next = prev.copy(isViewerMode = viewer)
+        save(app, next)
+        refreshSurfaces(app, next)
+    }
+
+    suspend fun setAiDeveloperMode(context: Context, enabled: Boolean) {
+        val app = context.applicationContext
+        val prev = load(app)
+        if (prev.aiDeveloperMode == enabled) return
+        val next = prev.copy(aiDeveloperMode = enabled)
+        save(app, next)
+        refreshSurfaces(app, next)
+    }
+
+    suspend fun updateAiDetection(context: Context, detected: Boolean, mode: String) {
+        val app = context.applicationContext
+        val prev = load(app)
+        val normMode = if (detected) CatSceneRenderer.modeOf(mode).key else "walk"
+        if (prev.aiDetected == detected && prev.aiAnimMode == normMode) return
+        val next = prev.copy(aiDetected = detected, aiAnimMode = normMode)
+        save(app, next)
+        refreshSurfaces(app, next)
+    }
+
+    fun resolvedAnimMode(s: CatStatus): String =
+        if (s.aiDeveloperMode) {
+            if (s.aiDetected) s.aiAnimMode else "walk"
+        } else {
+            s.animMode
+        }
+
     private fun save(context: Context, s: CatStatus) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putBoolean(KEY_DETECTED, s.detected)
@@ -254,12 +313,22 @@ object CatStatusStore {
             putString(KEY_ANIM_MODE, s.animMode)
             putString(KEY_CAT_SKIN, s.catSkin)
             putString(KEY_CAT_BREED, s.catBreed)
+            putBoolean(KEY_VIEWER_MODE, s.isViewerMode)
+            putBoolean(KEY_AI_DEV_MODE, s.aiDeveloperMode)
+            putBoolean(KEY_AI_DETECTED, s.aiDetected)
+            putString(KEY_AI_ANIM_MODE, s.aiAnimMode)
         }
         _state.value = s
     }
 
     private suspend fun refreshSurfaces(context: Context, s: CatStatus) {
         CatCamWidget().updateAll(context)
+        if (!s.isViewerMode) {
+            com.example.cat_cam.live.FloatingCatService.stop(context)
+            CatLiveUpdateNotifier.cancel(context)
+            CatLiveTickerService.stop(context)
+            return
+        }
         CatLiveUpdateNotifier.update(context, s)
         // 감지 중 + Live Update가 켜져 있을 때만 티커 서비스를 돌려서 위젯/알림을 계속 움직이게 한다.
         if (s.detected && s.liveUpdateEnabled) {

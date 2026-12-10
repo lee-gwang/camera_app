@@ -59,6 +59,7 @@ namespace CatCamDesktop
         private StackPanel _camerasPanel;
         private CheckBox _chkTopmost;
         private CheckBox _chkAutoStart;
+        private CheckBox _chkAiDevMode;
         private Slider _sizeSlider;
 
         private PcPairingSession _activeQrSession;
@@ -90,6 +91,7 @@ namespace CatCamDesktop
         public event Action HiddenToTray;
         public event Action<CatSkin> SkinSelected;
         public event Action<string> BreedSelected;
+        public event Action<bool> AiDeveloperModeChanged;
 
         public DashboardWindow(AppConfig cfg, FirebaseHomeClient fb, FloatingCatWindow catWin, LiveCameraHost camHost)
         {
@@ -229,7 +231,16 @@ namespace CatCamDesktop
 
                 string byTxt = string.IsNullOrEmpty(snap.StatusByName) ? "가족" : snap.StatusByName;
                 string aiTag = snap.StatusByAi ? " (AI)" : "";
-                _statusSub.Text = string.Format("{0}{1}님이 마지막으로 기록했어요", byTxt, aiTag);
+                if (_cfg.AiDeveloperMode)
+                {
+                    _statusSub.Text = snap.AiLiveDetected
+                        ? string.Format("개발자 AI 모드 · {0}에서 실시간 인식 중", string.IsNullOrEmpty(snap.AiLiveCameraName) ? "카메라" : snap.AiLiveCameraName)
+                        : "개발자 AI 모드 · 미감지 대기 중 (기본: 산책)";
+                }
+                else
+                {
+                    _statusSub.Text = string.Format("{0}{1}님이 마지막으로 기록했어요", byTxt, aiTag);
+                }
                 _membersText.Text = snap.MemberNames.Count > 0
                     ? "함께 보는 가족: " + string.Join(", ", snap.MemberNames.ToArray())
                     : "읽기 전용으로 연결됨";
@@ -636,6 +647,18 @@ namespace CatCamDesktop
             _chkAutoStart.Checked += delegate { SetAutoStart(true); };
             _chkAutoStart.Unchecked += delegate { SetAutoStart(false); };
             setStack.Children.Add(_chkAutoStart);
+
+            _chkAiDevMode = new CheckBox
+            {
+                Content = "개발자 AI 모드 (AI 감지만 연동 · 미감지 시 기본 산책)",
+                IsChecked = _cfg.AiDeveloperMode,
+                FontSize = 13.5,
+                Foreground = new SolidColorBrush(Ink700),
+                Margin = new Thickness(0, 0, 0, 12)
+            };
+            _chkAiDevMode.Checked += delegate { SetAiDevMode(true); };
+            _chkAiDevMode.Unchecked += delegate { SetAiDevMode(false); };
+            setStack.Children.Add(_chkAiDevMode);
 
             setStack.Children.Add(new TextBlock
             {
@@ -1140,6 +1163,11 @@ namespace CatCamDesktop
             };
             btn.Click += delegate
             {
+                if (_cfg.AiDeveloperMode)
+                {
+                    ShowFeedback("개발자 AI 모드가 켜져 있어 카메라 AI 감지에만 반응합니다.", false);
+                    return;
+                }
                 _cfg.ManualMode = mode.ToString().ToLowerInvariant();
                 ConfigStore.Save(_cfg);
                 _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode));
@@ -1407,6 +1435,13 @@ namespace CatCamDesktop
             _cfg.Topmost = on;
             _catWin.Topmost = on;
             ConfigStore.Save(_cfg);
+        }
+
+        private void SetAiDevMode(bool on)
+        {
+            _cfg.AiDeveloperMode = on;
+            ConfigStore.Save(_cfg);
+            if (AiDeveloperModeChanged != null) AiDeveloperModeChanged(on);
         }
 
         private async Task DisconnectHomeAsync()

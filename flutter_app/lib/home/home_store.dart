@@ -51,6 +51,28 @@ class HomeStore extends ChangeNotifier {
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _daysSub;
   StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _reqSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _pendingSub;
+  StreamSubscription<({bool detected, String mode, String cameraName, int atMs})?>? _aiSub;
+  String? _aiSubCamId;
+  Timer? _aiExpireTimer;
+  bool _aiLiveDetected = false;
+  String _aiLiveMode = 'walk';
+  int _aiLiveAtMs = 0;
+  String _aiLiveCameraName = '';
+
+  bool get aiLiveDetected =>
+      _aiLiveDetected &&
+      _aiLiveAtMs > 0 &&
+      DateTime.now().millisecondsSinceEpoch - _aiLiveAtMs < 15000;
+  String get aiLiveMode => aiLiveDetected ? _aiLiveMode : 'walk';
+  String get aiLiveCameraName => _aiLiveCameraName;
+  bool get aiDeveloperMode => _pairing.aiDeveloperMode;
+
+  /// 현재 UI/위젯이 표시해야 하는 동작 키.
+  /// 개발자 AI 모드가 켜져 있으면 실시간 AI 감지만 반영하고, 미감지 시 기본값 'walk'(산책)를 반환한다.
+  String get effectiveAnimModeKey {
+    if (_pairing.aiDeveloperMode) return aiLiveMode;
+    return status?.status.name ?? 'sleep';
+  }
 
   /// 주인: 카톡 링크로 들어오겠다고 기다리는 사람들.
   List<JoinRequest> requests = const [];
@@ -99,6 +121,26 @@ class HomeStore extends ChangeNotifier {
     if (pending != null) _watchPending(pending);
     _pairing.removeListener(_onPairingChanged);
     _pairing.addListener(_onPairingChanged);
+    _pairing.removeListener(_syncAiWatch);
+    _pairing.addListener(_syncAiWatch);
+  }
+
+  /// 카메라 폰 / 역할 미지정 전환 시: 보는 폰 Firebase 감시·AI 감시를 모두 중지한다.
+  void stop() {
+    _pairing.removeListener(_onPairingChanged);
+    _pairing.removeListener(_syncAiWatch);
+    _homeSub?.cancel();
+    _homeSub = null;
+    _daysSub?.cancel();
+    _daysSub = null;
+    _reqSub?.cancel();
+    _reqSub = null;
+    _pendingSub?.cancel();
+    _pendingSub = null;
+    _stopAiWatch();
+    ready = false;
+    error = null;
+    notifyListeners();
   }
 
   Future<void> _createOwnHome() async {
@@ -130,6 +172,77 @@ class HomeStore extends ChangeNotifier {
         .where(FieldPath.documentId, isGreaterThanOrEqualTo: from)
         .snapshots()
         .listen(_onDays, onError: (Object e) => debugPrint('HomeStore days listen failed: $e'));
+    _syncAiWatch();
+  }
+
+  void _stopAiWatch() {
+    _aiSub?.cancel();
+    _aiSub = null;
+    _aiSubCamId = null;
+    _aiExpireTimer?.cancel();
+    _aiExpireTimer = null;
+    if (_aiLiveDetected || _aiLiveAtMs != 0) {
+      _aiLiveDetected = false;
+      _aiLiveMode = 'walk';
+      _aiLiveAtMs = 0;
+      _aiLiveCameraName = '';
+      unawaited(NativeBridge.updateAiDetection(detected: false, mode: 'walk'));
+    }
+  }
+
+  void _syncAiWatch() {
+    if (_pairing.role != DeviceRole.viewer) {
+      _stopAiWatch();
+      return;
+    }
+    final cam = _pairing.cameras.where((c) => c.id == _pairing.selectedId).firstOrNull ??
+        _pairing.cameras.firstOrNull;
+    if (cam == null) {
+      _stopAiWatch();
+      return;
+    }
+    if (_aiSubCamId == cam.id && _aiSub != null) return;
+    _stopAiWatch();
+    _aiSubCamId = cam.id;
+    _aiExpireTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+      if (_aiLiveDetected &&
+          DateTime.now().millisecondsSinceEpoch - _aiLiveAtMs >= 15000) {
+        _aiLiveDetected = false;
+        _aiLiveMode = 'walk';
+        unawaited(NativeBridge.updateAiDetection(detected: false, mode: 'walk'));
+        notifyListeners();
+      }
+    });
+    _aiSub = CloudSignaling.watchAiState(cam.info).listen(
+      (st) {
+        if (st == null) {
+          if (_aiLiveDetected) {
+            _aiLiveDetected = false;
+            _aiLiveMode = 'walk';
+            _aiLiveAtMs = 0;
+            unawaited(NativeBridge.updateAiDetection(detected: false, mode: 'walk'));
+            notifyListeners();
+          }
+          return;
+        }
+        final fresh = st.detected &&
+            st.atMs > 0 &&
+            DateTime.now().millisecondsSinceEpoch - st.atMs < 15000;
+        final nextMode = fresh ? st.mode : 'walk';
+        final changed = _aiLiveDetected != fresh ||
+            _aiLiveMode != nextMode ||
+            _aiLiveCameraName != st.cameraName;
+        _aiLiveDetected = fresh;
+        _aiLiveMode = nextMode;
+        _aiLiveAtMs = st.atMs;
+        _aiLiveCameraName = st.cameraName;
+        if (changed) {
+          unawaited(NativeBridge.updateAiDetection(detected: fresh, mode: nextMode));
+          notifyListeners();
+        }
+      },
+      onError: (Object e) => debugPrint('HomeStore aiState listen failed: $e'),
+    );
   }
 
   void _onHome(DocumentSnapshot<Map<String, dynamic>> snap) {
@@ -181,6 +294,7 @@ class HomeStore extends ChangeNotifier {
     if (names[uid] != _pairing.myName) _home.update({'names.$uid': _pairing.myName}).ignore();
     ready = true;
     error = null;
+    _syncAiWatch();
     notifyListeners();
   }
 
@@ -668,6 +782,7 @@ class HomeStore extends ChangeNotifier {
       status = CurrentStatus(moved.status, moved.byName, moved.at, byAi: moved.byAi);
       _pushNativeStatus();
     }
+    _syncAiWatch();
     notifyListeners();
     final ref = _home.collection('days').doc(day);
     // arrayRemove와 arrayUnion은 한 번에 같은 필드에 못 써서 두 번 나눈다.
@@ -724,6 +839,7 @@ class HomeStore extends ChangeNotifier {
 
   /// 폰 위젯·떠다니는 치즈(안드로이드·아이폰)에도 지금 상태와 동작 종류를 보낸다.
   void _pushNativeStatus() {
+    if (_pairing.role != DeviceRole.viewer) return;
     final s = status, sent = _nativeSent;
     if (s == null && sent == null) return;
     if (s != null && sent != null && s.status == sent.status && s.at == sent.at) return;

@@ -450,15 +450,17 @@ object PetDetector : EventChannel.StreamHandler {
                 val mode = currentBehavior
                 ioScope.launch {
                     runCatching {
-                        CatStatusStore.setAnimMode(appContext, mode)
-                        CatStatusStore.reportDetection(
-                            appContext,
-                            detected = true,
-                            snapshot = bitmap,
-                            confidence = conf,
-                            cameraName = cam,
-                            activity = activityText,
-                        )
+                        if (CatStatusStore.load(appContext).isViewerMode) {
+                            CatStatusStore.setAnimMode(appContext, mode)
+                            CatStatusStore.reportDetection(
+                                appContext,
+                                detected = true,
+                                snapshot = bitmap,
+                                confidence = conf,
+                                cameraName = cam,
+                                activity = activityText,
+                            )
+                        }
                     }
                 }
             }
@@ -469,11 +471,13 @@ object PetDetector : EventChannel.StreamHandler {
                 val cam = cameraName
                 ioScope.launch {
                     runCatching {
-                        CatStatusStore.reportDetection(
-                            appContext,
-                            detected = false,
-                            cameraName = cam,
-                        )
+                        if (CatStatusStore.load(appContext).isViewerMode) {
+                            CatStatusStore.reportDetection(
+                                appContext,
+                                detected = false,
+                                cameraName = cam,
+                            )
+                        }
                     }
                 }
             }

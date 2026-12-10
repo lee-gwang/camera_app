@@ -39,6 +39,7 @@ class PairingStore extends ChangeNotifier {
   static const _kViewerId = 'viewer_id';
   static const _kViewerName = 'viewer_name';
   static const _kAiEnabled = 'ai_enabled';
+  static const _kAiDevMode = 'ai_developer_mode';
   static const _kBehaviorNotifEnabled = 'behavior_notif_enabled';
   static const _kCatSkin = 'cat_skin';
   static const _kCatBreed = 'cat_breed';
@@ -54,6 +55,7 @@ class PairingStore extends ChangeNotifier {
   String cameraName = defaultCameraName;
   List<ViewerMember> members = const [];
   bool aiEnabled = true;
+  bool aiDeveloperMode = false;
   bool behaviorNotifEnabled = false;
   String catSkin = 'nanobanana';
   String catBreed = 'cheese_tabby';
@@ -71,6 +73,7 @@ class PairingStore extends ChangeNotifier {
     cameraName = _p.getString(_kCameraName) ?? defaultCameraName;
     members = _parseMembers(_p.getString(_kMembers));
     aiEnabled = _p.getBool(_kAiEnabled) ?? true;
+    aiDeveloperMode = _p.getBool(_kAiDevMode) ?? false;
     behaviorNotifEnabled = _p.getBool(_kBehaviorNotifEnabled) ?? false;
     catSkin = normalizeSkin(_p.getString(_kCatSkin));
     catBreed = _p.getString(_kCatBreed) ?? 'cheese_tabby';
@@ -106,6 +109,14 @@ class PairingStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setAiDeveloperMode(bool on) {
+    if (aiDeveloperMode == on) return;
+    aiDeveloperMode = on;
+    _p.setBool(_kAiDevMode, on);
+    unawaited(NativeBridge.setAiDeveloperMode(on));
+    notifyListeners();
+  }
+
   void setBehaviorNotifEnabled(bool on) {
     if (behaviorNotifEnabled == on) return;
     behaviorNotifEnabled = on;
@@ -116,6 +127,7 @@ class PairingStore extends ChangeNotifier {
   void setRole(DeviceRole r) {
     role = r;
     _p.setString(_kRole, r.name);
+    unawaited(NativeBridge.setViewerMode(r == DeviceRole.viewer));
     notifyListeners();
   }
 

@@ -19,7 +19,28 @@ final class FloatingCat: NSObject {
     private var animMode = "play"
     private var skin = "nanobanana"
     private var breed = "cheese_tabby"
+    private var isViewerMode = false
+    private var aiDeveloperMode = false
+    private var aiDetected = false
+    private var aiAnimMode = "walk"
     private var index = 0
+
+    private var resolvedAnimMode: String {
+        aiDeveloperMode ? (aiDetected ? aiAnimMode : "walk") : animMode
+    }
+
+    private func normalizeMode(_ mode: String) -> String {
+        switch mode {
+        case "walk", "산책", "산책 중": return "walk"
+        case "hospital", "병원", "병원에 있어요": return "hospital"
+        case "sleep", "잠", "자는 중", "자리 비움": return "sleep"
+        case "home", "집", "집에 있어요", "캣타워": return "home"
+        case "bath", "목욕", "목욕 중", "샤워": return "bath"
+        case "eat", "밥", "간식", "식사": return "eat"
+        case "groom", "그루밍", "세수": return "groom"
+        default: return "play"
+        }
+    }
     private var timer: Timer?
     private let keepAlive = SilentKeepAlive()
     private var lastError: String?
@@ -32,20 +53,39 @@ final class FloatingCat: NSObject {
     }
 
     func setMode(_ mode: String) {
-        let norm: String
-        switch mode {
-        case "walk", "산책", "산책 중": norm = "walk"
-        case "hospital", "병원", "병원에 있어요": norm = "hospital"
-        case "sleep", "잠", "자는 중", "자리 비움": norm = "sleep"
-        case "home", "집", "집에 있어요", "캣타워": norm = "home"
-        case "bath", "목욕", "목욕 중", "샤워": norm = "bath"
-        case "eat", "밥", "간식", "식사": norm = "eat"
-        case "groom", "그루밍", "세수": norm = "groom"
-        default: norm = "play"
-        }
+        let norm = normalizeMode(mode)
         guard animMode != norm else { return }
         animMode = norm
         rebuildFrames()
+    }
+
+    func setViewerMode(_ on: Bool) {
+        isViewerMode = on
+        if !on {
+            active = false
+            pip?.stopPictureInPicture()
+            timer?.invalidate()
+            timer = nil
+            keepAlive.stop()
+        } else if pip != nil && timer == nil {
+            keepAlive.start()
+            startFrames()
+        }
+    }
+
+    func setAiDeveloperMode(_ on: Bool) {
+        guard aiDeveloperMode != on else { return }
+        aiDeveloperMode = on
+        rebuildFrames()
+    }
+
+    func updateAiDetection(detected: Bool, mode: String) {
+        let norm = normalizeMode(mode)
+        let nextMode = detected ? norm : "walk"
+        guard aiDetected != detected || aiAnimMode != nextMode else { return }
+        aiDetected = detected
+        aiAnimMode = nextMode
+        if aiDeveloperMode { rebuildFrames() }
     }
 
     func setSkin(_ raw: String) {
@@ -63,12 +103,13 @@ final class FloatingCat: NSObject {
     }
 
     private func rebuildFrames() {
+        let activeMode = resolvedAnimMode
         if skin == "nanobanana" {
-            let key = "\(skin)_\(animMode)"
+            let key = "\(skin)_\(activeMode)"
             if let cached = nanoCache[key], !cached.isEmpty {
                 frames = cached
             } else {
-                let built = Self.buildNanoFrames(mode: animMode, skin: skin, breed: breed)
+                let built = Self.buildNanoFrames(mode: activeMode, skin: skin, breed: breed)
                 if !built.isEmpty {
                     nanoCache[key] = built
                     frames = built
@@ -77,11 +118,11 @@ final class FloatingCat: NSObject {
                 }
             }
         } else {
-            let key = "classic_\(breed)_\(animMode)"
+            let key = "classic_\(breed)_\(activeMode)"
             if let cached = nanoCache[key], !cached.isEmpty {
                 frames = cached
             } else {
-                let built = Self.buildNanoFrames(mode: animMode, skin: "classic", breed: breed)
+                let built = Self.buildNanoFrames(mode: activeMode, skin: "classic", breed: breed)
                 if !built.isEmpty {
                     nanoCache[key] = built
                     frames = built
@@ -113,6 +154,10 @@ final class FloatingCat: NSObject {
 
     /// 켜기/끄기. 안내 문구가 있으면 돌려준다.
     func toggle() -> String? {
+        guard isViewerMode else {
+            if let pip, pip.isPictureInPictureActive { pip.stopPictureInPicture() }
+            return "보는 폰 모드에서만 켤 수 있어요"
+        }
         guard let pip else { return supported ? "잠깐 뒤 다시 눌러주세요 (준비 중)" : "이 기기는 PIP를 지원하지 않아요" }
         if pip.isPictureInPictureActive {
             pip.stopPictureInPicture()

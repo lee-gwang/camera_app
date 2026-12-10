@@ -62,7 +62,7 @@ class CatLiveTickerService : Service() {
             job = scope.launch {
                 while (isActive) {
                     val current = CatStatusStore.load(applicationContext)
-                    if (!current.detected || !current.liveUpdateEnabled) {
+                    if (!current.isViewerMode || !current.detected || !current.liveUpdateEnabled) {
                         stopSelf()
                         return@launch
                     }
@@ -72,7 +72,7 @@ class CatLiveTickerService : Service() {
                         elapsedMs = elapsed,
                         confidence = current.confidence,
                         cameraLabel = current.cameraName,
-                        mode = CatSceneRenderer.modeOf(current.animMode),
+                        mode = CatSceneRenderer.modeOf(CatStatusStore.resolvedAnimMode(current)),
                         skin = current.catSkin,
                         breed = current.catBreed,
                     )

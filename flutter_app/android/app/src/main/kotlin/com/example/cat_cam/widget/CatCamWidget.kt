@@ -89,7 +89,27 @@ class CatCamWidget : GlanceAppWidget() {
                 .background(Glass)
                 .clickable(actionStartActivity<MainActivity>()),
         ) {
-            when {
+            if (!status.isViewerMode) {
+                Column(
+                    GlanceModifier.fillMaxSize().padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    AppIcon(34.dp)
+                    Spacer(GlanceModifier.height(6.dp))
+                    Text(
+                        "카메라 모드 동작 중",
+                        style = TextStyle(color = Ink, fontSize = 14.sp, fontWeight = FontWeight.Bold),
+                        maxLines = 1,
+                    )
+                    Spacer(GlanceModifier.height(2.dp))
+                    Text(
+                        "보는 폰에서 치즈 상태를 확인할 수 있어요",
+                        style = TextStyle(color = InkSoft, fontSize = 11.sp),
+                        maxLines = 2,
+                    )
+                }
+            } else when {
                 size.height >= LARGE.height -> Column(GlanceModifier.fillMaxSize()) {
                     Header(status, GlanceModifier.padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 8.dp))
                     CamView(snapshot, GlanceModifier.fillMaxWidth().defaultWeight().padding(horizontal = 10.dp))

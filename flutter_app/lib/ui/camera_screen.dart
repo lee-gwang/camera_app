@@ -61,6 +61,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   int _inferenceMs = 0;
   String _behaviorText = '';
   List<PetBoundingBox> _boxes = const [];
+  bool? _lastAiDetected;
+  String _lastAiMode = '';
+  int _lastAiPubMs = 0;
+  int _lastBoxSeenMs = 0;
 
   bool get _aiEnabled => store.aiEnabled;
 
@@ -86,6 +90,9 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         if (e.state == 'error') _aiError = e.message;
       });
     } else if (e.type == 'detections') {
+      final detected = e.boxes.isNotEmpty;
+      final mode = detected ? (e.behavior.isEmpty ? 'play' : e.behavior) : 'none';
+      _publishAiStateIfNeeded(detected, mode);
       setState(() {
         _aiState = 'ready';
         _frameW = e.frameW;
@@ -97,12 +104,44 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     }
   }
 
+  void _publishAiStateIfNeeded(bool detected, String mode, {bool force = false}) {
+    if (!_cloud) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (detected) {
+      _lastBoxSeenMs = now;
+      if (force || _lastAiDetected != true || _lastAiMode != mode || now - _lastAiPubMs >= 4000) {
+        _lastAiDetected = true;
+        _lastAiMode = mode;
+        _lastAiPubMs = now;
+        unawaited(CloudSignaling.publishAiState(
+          store.cameraInfo(),
+          detected: true,
+          mode: mode,
+          cameraName: store.cameraName,
+        ));
+      }
+      return;
+    }
+    if (force || (_lastAiDetected == true && now - _lastBoxSeenMs >= 4500)) {
+      _lastAiDetected = false;
+      _lastAiMode = 'none';
+      _lastAiPubMs = now;
+      unawaited(CloudSignaling.publishAiState(
+        store.cameraInfo(),
+        detected: false,
+        mode: 'none',
+        cameraName: store.cameraName,
+      ));
+    }
+  }
+
   void _syncPetDetector(String? trackId) {
     if (!NativeBridge.supportsPetDetection) return;
     if (_aiEnabled && trackId != null) {
       NativeBridge.startPetDetection(trackId, cameraName: store.cameraName);
     } else {
       NativeBridge.stopPetDetection();
+      _publishAiStateIfNeeded(false, 'none', force: true);
       if (mounted && _boxes.isNotEmpty) {
         setState(() => _boxes = const []);
       }
@@ -219,6 +258,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     _talkTimer?.cancel();
     _petSub?.cancel();
     NativeBridge.stopPetDetection();
+    _publishAiStateIfNeeded(false, 'none', force: true);
     _stopCloud?.call();
     _server?.stop();
     _streamer.stop().whenComplete(_renderer.dispose);

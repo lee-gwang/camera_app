@@ -30,6 +30,8 @@ Future<void> main() async {
   }
   await Rtc.init();
   await PairingStore.instance.load();
+  unawaited(NativeBridge.setViewerMode(PairingStore.instance.role == DeviceRole.viewer));
+  unawaited(NativeBridge.setAiDeveloperMode(PairingStore.instance.aiDeveloperMode));
   unawaited(NativeBridge.setCatSkin(PairingStore.instance.catSkin));
   unawaited(NativeBridge.setCatBreed(PairingStore.instance.catBreed));
   unawaited(UsageLog.ensureSignedIn());
@@ -47,6 +49,13 @@ void _startHome() {
   if (_homeStarted) return;
   _homeStarted = true;
   HomeStore.instance.start().catchError((Object e) => debugPrint('HomeStore start failed: $e'));
+}
+
+/// 카메라 폰 / 역할 미지정 전환 시: 보는 폰 리스너 즉시 중지.
+void _stopHome() {
+  if (!_homeStarted) return;
+  _homeStarted = false;
+  HomeStore.instance.stop();
 }
 
 class CatCamApp extends StatefulWidget {
@@ -97,11 +106,18 @@ class _CatCamAppState extends State<CatCamApp> {
         home: ListenableBuilder(
           listenable: store,
           builder: (context, _) {
-            void changeRole() => store.setRole(DeviceRole.unset);
+            void changeRole() {
+              _stopHome();
+              store.setRole(DeviceRole.unset);
+            }
             return switch (store.role) {
               DeviceRole.unset => RoleSelectScreen(onSelect: (r) {
                   store.setRole(r);
-                  if (r == DeviceRole.viewer) _startHome();
+                  if (r == DeviceRole.viewer) {
+                    _startHome();
+                  } else {
+                    _stopHome();
+                  }
                 }),
               DeviceRole.camera => CameraScreen(onChangeRole: changeRole),
               DeviceRole.viewer => ViewerShell(onChangeRole: changeRole),

@@ -34,7 +34,15 @@ final class CatLiveActivityDemo {
     private var animMode = "play"
     private var skin = "nanobanana"
     private var breed = "cheese_tabby"
+    private var isViewerMode = false
+    private var aiDeveloperMode = false
+    private var aiDetected = false
+    private var aiAnimMode = "walk"
     private var since = Date()
+
+    private var resolvedAnimMode: String {
+        aiDeveloperMode ? (aiDetected ? aiAnimMode : "walk") : animMode
+    }
     /// 기록 탭의 지금 상태 (Flutter → NativeBridge.setPetStatus).
     private var pet: (text: String, since: Date, by: String)?
     private let keepAlive = SilentKeepAlive()
@@ -47,6 +55,9 @@ final class CatLiveActivityDemo {
 
     /// 성공하면 nil, 아니면 안내 문구.
     func start() async -> String? {
+        guard isViewerMode else {
+            return "보는 폰 모드에서만 켤 수 있어요"
+        }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
             return "설정 → 냥캠 → 실시간 현황(Live Activity)을 켜주세요"
         }
@@ -121,17 +132,54 @@ final class CatLiveActivityDemo {
         }
     }
 
+    func setViewerMode(_ on: Bool) async {
+        isViewerMode = on
+        if !on {
+            await stop()
+        }
+    }
+
+    func setAiDeveloperMode(_ on: Bool) {
+        guard aiDeveloperMode != on else { return }
+        aiDeveloperMode = on
+        if running { push() }
+    }
+
+    func updateAiDetection(detected: Bool, mode: String) {
+        let norm: String
+        switch mode {
+        case "walk", "산책", "산책 중": norm = "walk"
+        case "hospital", "병원", "병원에 있어요": norm = "hospital"
+        case "sleep", "잠", "자는 중", "자리 비움": norm = "sleep"
+        case "home", "집", "집에 있어요", "캣타워": norm = "home"
+        case "bath", "목욕", "목욕 중", "샤워": norm = "bath"
+        case "eat", "밥", "간식", "식사": norm = "eat"
+        case "groom", "그루밍", "세수": norm = "groom"
+        default: norm = "play"
+        }
+        let nextMode = detected ? norm : "walk"
+        guard aiDetected != detected || aiAnimMode != nextMode else { return }
+        aiDetected = detected
+        aiAnimMode = nextMode
+        if aiDeveloperMode && running { push() }
+    }
+
     private var currentState: CatActivityAttributes.ContentState {
         var s: CatActivityAttributes.ContentState = napping ? .nap(since: since) : .play(pose: frame % 3, since: since)
+        let activeMode = resolvedAnimMode
+        let isDevWalk = aiDeveloperMode && !aiDetected
+        if isDevWalk {
+            s = .play(pose: frame % 3, since: since)
+        }
         s.frame = frame
-        s.animMode = animMode
+        s.animMode = activeMode
         s.skin = skin
         s.breed = breed
-        if !napping {
-            switch animMode {
+        if isDevWalk || !napping {
+            switch activeMode {
             case "walk":
-                s.message = "치즈가 산책 중이에요"
-                s.detail = "하네스 산책"
+                s.message = aiDeveloperMode ? "AI 대기 중 · 치즈 산책" : "치즈가 산책 중이에요"
+                s.detail = aiDeveloperMode ? "미감지 기본 산책" : "하네스 산책"
             case "hospital":
                 s.message = "치즈가 병원 진료를 받고 있어요"
                 s.detail = "넥카라 회복 중"

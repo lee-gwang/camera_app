@@ -40,6 +40,29 @@ enum NativeBridge {
         case "setCatBreed":
             CatLiveActivityDemo.shared.setBreed(call.arguments as? String ?? "cheese_tabby")
             result(nil)
+        case "setViewerMode":
+            let viewerOn = call.arguments as? Bool ?? false
+            Task { @MainActor in
+                await CatLiveActivityDemo.shared.setViewerMode(viewerOn)
+                FloatingCat.shared.setViewerMode(viewerOn)
+                result(nil)
+            }
+        case "setAiDeveloperMode":
+            let devOn = call.arguments as? Bool ?? false
+            Task { @MainActor in
+                CatLiveActivityDemo.shared.setAiDeveloperMode(devOn)
+                FloatingCat.shared.setAiDeveloperMode(devOn)
+                result(nil)
+            }
+        case "updateAiDetection":
+            let m = call.arguments as? [String: Any]
+            let detected = m?["detected"] as? Bool ?? false
+            let mode = m?["mode"] as? String ?? "walk"
+            Task { @MainActor in
+                CatLiveActivityDemo.shared.updateAiDetection(detected: detected, mode: mode)
+                FloatingCat.shared.updateAiDetection(detected: detected, mode: mode)
+                result(nil)
+            }
         case "liveActivityRunning":
             result(CatLiveActivityDemo.shared.running)
         case "startLiveActivity":
