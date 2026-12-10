@@ -238,8 +238,8 @@ final class FloatingCat: NSObject {
         ctx.translateBy(x: -apx, y: dh - apy)
         ctx.scaleBy(x: 1, y: -1)
         ctx.draw(img, in: CGRect(x: 0, y: 0, width: dw, height: dh))
-        ctx.restore()
-        ctx.restore()
+        ctx.restoreGState()
+        ctx.restoreGState()
     }
 
     private static func drawTorsoCG(_ ctx: CGContext, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
@@ -248,7 +248,7 @@ final class FloatingCat: NSObject {
         ctx.translateBy(x: x, y: y + h)
         ctx.scaleBy(x: 1, y: -1)
         ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
-        ctx.restore()
+        ctx.restoreGState()
     }
 
     private static func drawNanoFrame(ctx: CGContext, mode: String, t: Double) {
