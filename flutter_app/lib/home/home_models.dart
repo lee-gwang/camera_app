@@ -112,6 +112,15 @@ class HomeMember {
   final bool isOwner;
 }
 
+/// PC 바탕화면 뷰어 기기 (읽기 전용 연결, 가족 정원에 포함되지 않는다).
+class PcViewerInfo {
+  const PcViewerInfo(this.uid, this.name, this.at);
+
+  final String uid;
+  final String name;
+  final int at;
+}
+
 // ---------------- 시간 글자 ----------------
 
 String clockText(DateTime t) => '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';

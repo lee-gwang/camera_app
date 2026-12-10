@@ -21,6 +21,7 @@ namespace CatCamDesktop
         private readonly FirebaseHomeClient _fb;
         private HttpListener _listener;
         private int _port;
+        private string _sessionToken = "";
         private PairCameraInfo _activeCam;
         private string _pcName;
         private bool _running;
@@ -43,6 +44,7 @@ namespace CatCamDesktop
         {
             if (_running && _listener != null && _listener.IsListening) return;
             _port = FindFreePort();
+            _sessionToken = Guid.NewGuid().ToString("N");
             _listener = new HttpListener();
             _listener.Prefixes.Add(string.Format("http://127.0.0.1:{0}/", _port));
             _listener.Start();
@@ -70,15 +72,35 @@ namespace CatCamDesktop
         {
             try
             {
+                string hostHdr = ctx.Request.Headers["Host"] ?? "";
+                if (!hostHdr.Equals("127.0.0.1:" + _port, StringComparison.OrdinalIgnoreCase))
+                {
+                    WriteText(ctx.Response, 403, "text/plain", "Forbidden Host");
+                    return;
+                }
+
                 string path = ctx.Request.Url.AbsolutePath ?? "/";
                 if (path == "/" || path == "/index.html")
                 {
-                    WriteText(ctx.Response, 200, "text/html; charset=utf-8", BuildHtml(_activeCam));
+                    WriteText(ctx.Response, 200, "text/html; charset=utf-8", BuildHtml(_activeCam, _sessionToken));
                     return;
                 }
 
                 if (path == "/api/signal" && ctx.Request.HttpMethod == "POST")
                 {
+                    string origin = ctx.Request.Headers["Origin"] ?? "";
+                    string expectedOrigin = "http://127.0.0.1:" + _port;
+                    if (!string.IsNullOrEmpty(origin) && !origin.Equals(expectedOrigin, StringComparison.OrdinalIgnoreCase))
+                    {
+                        WriteText(ctx.Response, 403, "application/json", "{\"error\":\"forbidden origin\"}");
+                        return;
+                    }
+                    string tok = ctx.Request.Headers["X-CatCam-Token"] ?? "";
+                    if (!tok.Equals(_sessionToken, StringComparison.Ordinal))
+                    {
+                        WriteText(ctx.Response, 403, "application/json", "{\"error\":\"forbidden token\"}");
+                        return;
+                    }
                     string reqBody;
                     using (var sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
                     {
@@ -230,9 +252,10 @@ namespace CatCamDesktop
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
 
-        private static string BuildHtml(PairCameraInfo cam)
+        private static string BuildHtml(PairCameraInfo cam, string sessionToken)
         {
             string title = WebUtility.HtmlEncode(cam != null ? (cam.Name ?? "냥캠 카메라") : "냥캠 카메라");
+            string safeToken = WebUtility.HtmlEncode(sessionToken ?? "");
             return @"<!doctype html>
 <html lang='ko'>
 <head>
@@ -289,7 +312,7 @@ async function connect() {
     });
     const res = await fetch('/api/signal', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'X-CatCam-Token': '" + safeToken + @"' },
       body: JSON.stringify({ offer: pc.localDescription.sdp })
     });
     const data = await res.json();

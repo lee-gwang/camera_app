@@ -30,8 +30,8 @@ service cloud.firestore {
           && (!('at' in d) || d.at is int);
       }
 
-      allow get: if isRoomId();
-      allow create, update: if isRoomId() && validRoom();
+      allow get: if request.auth != null && isRoomId();
+      allow create, update: if request.auth != null && isRoomId() && validRoom();
       allow list, delete: if false;
 
       // 보는 사람마다 하나씩 쓰는 자리 (최대 3명은 카메라 앱이 거절해서 지킨다).
@@ -56,9 +56,9 @@ service cloud.firestore {
             && (!('at' in d) || d.at is int);
         }
 
-        allow get: if isRoomId() && isViewerId();
-        allow list: if isRoomId();
-        allow create, update: if isRoomId() && isViewerId() && validViewer();
+        allow get: if request.auth != null && isRoomId() && isViewerId();
+        allow list: if request.auth != null && isRoomId();
+        allow create, update: if request.auth != null && isRoomId() && isViewerId() && validViewer();
         allow delete: if false;
       }
     }
@@ -81,6 +81,10 @@ service cloud.firestore {
         return signedIn() && request.auth.uid in resource.data.members;
       }
 
+      function isPcViewer() {
+        return signedIn() && ('pcViewers' in resource.data) && (request.auth.uid in resource.data.pcViewers);
+      }
+
       function isOwner() {
         return signedIn() && resource.data.owner == request.auth.uid;
       }
@@ -95,7 +99,7 @@ service cloud.firestore {
 
       function validHome() {
         let d = request.resource.data;
-        return d.keys().hasOnly(['owner', 'members', 'names', 'cameras', 'status', 'totals', 'badges', 'joinCode', 'createdAt', 'approved'])
+        return d.keys().hasOnly(['owner', 'members', 'names', 'cameras', 'status', 'totals', 'badges', 'joinCode', 'createdAt', 'approved', 'pcViewers'])
           && d.owner is string
           && d.members is list && d.members.size() >= 1 && d.members.size() <= 3
           && d.owner in d.members
@@ -103,7 +107,8 @@ service cloud.firestore {
           && (!('cameras' in d) || (d.cameras is list && d.cameras.size() <= 3))
           && (!('status' in d) || d.status is map)
           && (!('totals' in d) || d.totals is map)
-          && (!('badges' in d) || (d.badges is map && d.badges.size() <= 40));
+          && (!('badges' in d) || (d.badges is map && d.badges.size() <= 40))
+          && (!('pcViewers' in d) || (d.pcViewers is map && d.pcViewers.size() <= 5));
       }
 
       function ownerUpdate() {
@@ -124,8 +129,15 @@ service cloud.firestore {
 
       function memberUpdate() {
         return wasMember()
-          && changed().hasOnly(['status', 'totals', 'badges', 'names'])
+          && changed().hasOnly(['status', 'totals', 'badges', 'names', 'pcViewers'])
           && (!('names' in changed()) || onlyMyName());
+      }
+
+      function pcLeaving() {
+        return isPcViewer() && !wasMember()
+          && changed().hasOnly(['pcViewers'])
+          && request.resource.data.pcViewers.diff(resource.data.pcViewers).affectedKeys().hasOnly([request.auth.uid])
+          && !(request.auth.uid in request.resource.data.pcViewers);
       }
 
       function leaving() {
@@ -146,14 +158,14 @@ service cloud.firestore {
           && get(inv).data.get('kind', 'qr') == 'qr';
       }
 
-      allow get: if isHomeId() && wasMember();
+      allow get: if isHomeId() && (wasMember() || isPcViewer());
       allow create: if isHomeId() && signedIn()
         && request.resource.data.owner == request.auth.uid
         && request.resource.data.members == [request.auth.uid]
         && validHome();
       allow update: if isHomeId() && validHome()
         && request.resource.data.owner == resource.data.owner
-        && (ownerUpdate() || approvedJoin() || memberUpdate() || leaving() || joining());
+        && (ownerUpdate() || approvedJoin() || memberUpdate() || leaving() || joining() || pcLeaving());
       allow list, delete: if false;
 
       // 가족 초대 코드: 주인만 만들고, 아무도 읽지 못한다 (규칙의 joining()·요청 규칙만 확인).
@@ -226,6 +238,37 @@ service cloud.firestore {
     // 사용자별 하루 사용량 (익명 로그인 uid 본인 문서만). 대시보드는 콘솔 소유자 권한으로 읽는다.
     match /usage/{uid}/days/{day} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // PC QR 연결 임시 세션: PC가 생성(3분 만료)·조회·즉시 삭제. 폰은 QR 안의 비밀값(sec)을 알 때만 1회 승인 가능.
+    match /pc_pairings/{sid} {
+      function validSid() {
+        return sid.matches('^[0-9a-f]{32}$');
+      }
+
+      allow get: if request.auth != null && resource.data.pcUid == request.auth.uid;
+      allow list: if false;
+      allow create: if request.auth != null && validSid()
+        && request.resource.data.keys().hasOnly(['pcUid', 'pcName', 'sec', 'state', 'expiresAt'])
+        && request.resource.data.pcUid == request.auth.uid
+        && request.resource.data.pcName is string && request.resource.data.pcName.size() <= 40
+        && request.resource.data.sec is string && request.resource.data.sec.matches('^[0-9a-f]{24}$')
+        && request.resource.data.state == 'wait'
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt <= request.time + duration.value(5, 'm');
+      allow update: if request.auth != null && validSid()
+        && resource.data.state == 'wait'
+        && resource.data.expiresAt > request.time
+        && request.resource.data.keys().hasOnly(['pcUid', 'pcName', 'sec', 'state', 'expiresAt', 'homeId', 'byUid'])
+        && request.resource.data.pcUid == resource.data.pcUid
+        && request.resource.data.pcName == resource.data.pcName
+        && request.resource.data.sec == resource.data.sec
+        && request.resource.data.expiresAt == resource.data.expiresAt
+        && request.resource.data.state in ['ok', 'no']
+        && (!('homeId' in request.resource.data)
+          || (request.resource.data.homeId is string && request.resource.data.homeId.matches('^[0-9a-f]{32}$')))
+        && (!('byUid' in request.resource.data) || request.resource.data.byUid == request.auth.uid);
+      allow delete: if request.auth != null && resource.data.pcUid == request.auth.uid;
     }
 
     match /{document=**} {

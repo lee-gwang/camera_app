@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:crypto/crypto.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
@@ -92,7 +93,16 @@ abstract final class CloudSignaling {
       );
     }
 
-    subscribe();
+    if (FirebaseAuth.instance.currentUser != null) {
+      subscribe();
+    } else {
+      FirebaseAuth.instance.signInAnonymously().then((_) {
+        if (!stopped) subscribe();
+      }).catchError((Object e) {
+        debugPrint('CloudSignaling anonymous auth failed: $e');
+        if (!stopped) subscribe();
+      });
+    }
     return () {
       stopped = true;
       retry?.cancel();
@@ -111,6 +121,13 @@ abstract final class CloudSignaling {
     required String offer,
     String device = '',
   }) async {
+    if (FirebaseAuth.instance.currentUser == null) {
+      try {
+        await FirebaseAuth.instance.signInAnonymously();
+      } catch (e) {
+        debugPrint('CloudSignaling viewer auth failed: $e');
+      }
+    }
     final doc = _viewerCol(info).doc(viewerId);
     final offerId = const Uuid().v4();
     final answer = Completer<ExchangeResult>();

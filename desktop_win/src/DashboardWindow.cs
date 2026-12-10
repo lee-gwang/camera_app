@@ -10,15 +10,13 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using AForge.Video;
-using AForge.Video.DirectShow;
 using Microsoft.Win32;
 using ZXing;
+using ZXing.Common;
 using Color = System.Windows.Media.Color;
 using Brushes = System.Windows.Media.Brushes;
 using FontFamily = System.Windows.Media.FontFamily;
 using HorizontalAlignment = System.Windows.HorizontalAlignment;
-using Orientation = System.Windows.Controls.Orientation;
 
 namespace CatCamDesktop
 {
@@ -49,6 +47,12 @@ namespace CatCamDesktop
         private TextBlock _statusSub;
         private TextBlock _membersText;
         private TextBox _pcNameBox;
+
+        // PC QR 발급 (메인 연결 방식)
+        private Border _pairCard;
+        private System.Windows.Controls.Image _qrDisplayImage;
+        private TextBlock _qrTimerText;
+        private Button _refreshQrBtn;
         private TextBox _linkBox;
         private TextBlock _pairFeedback;
         private Border _pairFeedbackBox;
@@ -57,15 +61,9 @@ namespace CatCamDesktop
         private CheckBox _chkAutoStart;
         private Slider _sizeSlider;
 
-        // 웹캠 QR 스캔용
-        private Border _webcamBox;
-        private System.Windows.Controls.Image _webcamImage;
-        private Button _webcamBtn;
-        private ComboBox _camSelect;
-        private FilterInfoCollection _videoDevices;
-        private VideoCaptureDevice _captureDevice;
-        private bool _webcamRunning;
-        private DateTime _lastScanAttempt = DateTime.MinValue;
+        private PcPairingSession _activeQrSession;
+        private DispatcherTimer _qrPollTimer;
+        private bool _qrPollBusy;
         private bool _qrHandling;
         private HomeSnapshot _lastSnap;
 
@@ -80,7 +78,7 @@ namespace CatCamDesktop
 
             Title = "냥캠 데스크톱";
             Width = 540;
-            Height = 760;
+            Height = 790;
             MinWidth = 480;
             MinHeight = 620;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
@@ -89,6 +87,7 @@ namespace CatCamDesktop
 
             KeyDown += OnKeyDownHandler;
             Closing += OnWindowClosing;
+            IsVisibleChanged += OnVisibleChangedHandler;
 
             BuildUi();
         }
@@ -97,18 +96,45 @@ namespace CatCamDesktop
         {
             if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
             {
-                if (!(_linkBox != null && _linkBox.IsFocused))
+                if (!(_linkBox != null && _linkBox.IsFocused) && !(_pcNameBox != null && _pcNameBox.IsFocused))
                 {
                     PasteQrFromClipboard();
                 }
             }
         }
 
+        private void OnVisibleChangedHandler(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (IsVisible && string.IsNullOrEmpty(_cfg.HomeId))
+            {
+                if (_activeQrSession == null || DateTime.UtcNow >= _activeQrSession.ExpiresAtUtc)
+                {
+                    Task unused = GeneratePcQrSessionAsync();
+                }
+                StartQrPolling();
+            }
+            else if (!IsVisible)
+            {
+                StopQrPolling();
+            }
+        }
+
         private void OnWindowClosing(object sender, System.ComponentModel.CancelEventArgs e)
         {
-            StopWebcam();
+            StopQrPolling();
             e.Cancel = true;
             Hide();
+        }
+
+        public void OnRemoteDisconnected()
+        {
+            UpdateSnapshot(null, CatStatusHelper.FromPetStatus(_cfg.ManualMode), "미리보기 모드");
+            ShowFeedback("폰에서 이 PC의 연결을 해제했어요. 다시 연결하려면 아래 QR을 폰으로 찍어 주세요.", true);
+            if (IsVisible)
+            {
+                Task unused = GeneratePcQrSessionAsync();
+                StartQrPolling();
+            }
         }
 
         public void UpdateSnapshot(HomeSnapshot snap, CatAnimMode activeMode, string statusTitle)
@@ -117,7 +143,8 @@ namespace CatCamDesktop
             _previewCat.Mode = activeMode;
             _statusHeadline.Text = statusTitle;
 
-            if (!string.IsNullOrEmpty(_cfg.HomeId) && snap != null)
+            bool connected = !string.IsNullOrEmpty(_cfg.HomeId) && snap != null && !string.IsNullOrEmpty(snap.HomeId);
+            if (connected)
             {
                 _connBadge.Background = new SolidColorBrush(GreenSoft);
                 _connBadgeText.Foreground = new SolidColorBrush(GreenMain);
@@ -128,15 +155,20 @@ namespace CatCamDesktop
                 _statusSub.Text = string.Format("{0}{1}님이 마지막으로 기록했어요", byTxt, aiTag);
                 _membersText.Text = snap.MemberNames.Count > 0
                     ? "함께 보는 가족: " + string.Join(", ", snap.MemberNames.ToArray())
-                    : "집 연결 완료";
+                    : "읽기 전용으로 연결됨";
+
+                _pairCard.Visibility = Visibility.Collapsed;
+                StopQrPolling();
             }
             else
             {
                 _connBadge.Background = new SolidColorBrush(TossBlueSoft);
                 _connBadgeText.Foreground = new SolidColorBrush(TossBlueText);
                 _connBadgeText.Text = "QR 연결 전";
-                _statusSub.Text = "아래에서 QR을 찍거나 초대 링크를 붙여넣으면 폰 상태가 그대로 동기화됩니다.";
+                _statusSub.Text = "아래 QR을 폰 냥캠 앱으로 찍으면 폰 상태가 그대로 동기화됩니다.";
                 _membersText.Text = "현재 바탕화면 미리보기 모드";
+
+                _pairCard.Visibility = Visibility.Visible;
             }
 
             RebuildCameraList(snap);
@@ -196,7 +228,169 @@ namespace CatCamDesktop
             header.Children.Add(_connBadge);
             root.Children.Add(header);
 
-            // ---- 1. 고양이 현재 상태 카드 ----
+            // ---- 1. 폰으로 QR 찍어서 연결하기 카드 (미연결 시 최상단 노출) ----
+            _pairCard = MakeCard();
+            var pairStack = new StackPanel();
+
+            pairStack.Children.Add(new TextBlock
+            {
+                Text = "폰으로 아래 QR 찍어서 내 고양이 연결하기",
+                FontSize = 16.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Ink900)
+            });
+            pairStack.Children.Add(new TextBlock
+            {
+                Text = "보는 폰(냥캠 앱) → [설정] → [PC 바탕화면 연결하기] → 'PC 화면 QR 찍기'를 누르고 아래 QR을 비춰주세요.",
+                FontSize = 12.5,
+                Foreground = new SolidColorBrush(Ink500),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 4, 0, 12)
+            });
+
+            // PC 이름 입력
+            var nameRow = new Grid { Margin = new Thickness(0, 0, 0, 12) };
+            nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(82) });
+            nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            nameRow.Children.Add(new TextBlock
+            {
+                Text = "PC 별명",
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Ink700),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            _pcNameBox = new TextBox
+            {
+                Text = _cfg.PcName,
+                Padding = new Thickness(10, 7, 10, 7),
+                FontSize = 13,
+                Background = new SolidColorBrush(BgTile),
+                BorderThickness = new Thickness(0)
+            };
+            Grid.SetColumn(_pcNameBox, 1);
+            nameRow.Children.Add(_pcNameBox);
+
+            _refreshQrBtn = MakeSoftBtn("새 QR 발급", delegate
+            {
+                Task unused = GeneratePcQrSessionAsync();
+            });
+            _refreshQrBtn.Padding = new Thickness(12, 7, 12, 7);
+            Grid.SetColumn(_refreshQrBtn, 3);
+            nameRow.Children.Add(_refreshQrBtn);
+            pairStack.Children.Add(nameRow);
+
+            // 중앙 QR 박스
+            var qrBox = new Border
+            {
+                Background = new SolidColorBrush(BgTile),
+                CornerRadius = new CornerRadius(18),
+                Padding = new Thickness(16),
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            var qrInner = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            var qrWhite = new Border
+            {
+                Background = Brushes.White,
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(10)
+            };
+            _qrDisplayImage = new System.Windows.Controls.Image
+            {
+                Width = 196,
+                Height = 196,
+                Stretch = Stretch.Uniform
+            };
+            qrWhite.Child = _qrDisplayImage;
+            qrInner.Children.Add(qrWhite);
+
+            _qrTimerText = new TextBlock
+            {
+                Text = "QR 준비 중...",
+                FontSize = 12.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(TossBlueText),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 10, 0, 0)
+            };
+            qrInner.Children.Add(_qrTimerText);
+            qrBox.Child = qrInner;
+            pairStack.Children.Add(qrBox);
+
+            // 결과 피드백 배너
+            _pairFeedback = new TextBlock
+            {
+                Text = "",
+                FontSize = 12.5,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = new SolidColorBrush(TossBlueText)
+            };
+            _pairFeedbackBox = new Border
+            {
+                Background = new SolidColorBrush(TossBlueSoft),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 9, 12, 9),
+                Margin = new Thickness(0, 10, 0, 0),
+                Visibility = Visibility.Collapsed,
+                Child = _pairFeedback
+            };
+            pairStack.Children.Add(_pairFeedbackBox);
+
+            // 보조 수단 (카톡 초대 링크 / 이미지로 연결하기 - 접힘)
+            var altExpander = new Expander
+            {
+                Header = "카톡 초대 링크·QR 사진으로 연결하기 (선택)",
+                FontSize = 12.5,
+                Foreground = new SolidColorBrush(Ink500),
+                Margin = new Thickness(0, 12, 0, 0)
+            };
+            var altStack = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var linkRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            _linkBox = new TextBox
+            {
+                Padding = new Thickness(10, 8, 10, 8),
+                FontSize = 12.5,
+                Background = new SolidColorBrush(BgTile),
+                BorderThickness = new Thickness(0),
+                ToolTip = "카톡 초대 링크(https://catcam-f6d62.web.app/join?...)나 catcam:// 주소를 붙여넣으세요"
+            };
+            Grid.SetColumn(_linkBox, 0);
+            linkRow.Children.Add(_linkBox);
+
+            var joinLinkBtn = MakePrimaryBtn("링크 연결", delegate
+            {
+                Task unused = HandleQrOrUriAsync(_linkBox.Text);
+            });
+            joinLinkBtn.Padding = new Thickness(14, 8, 14, 8);
+            Grid.SetColumn(joinLinkBtn, 2);
+            linkRow.Children.Add(joinLinkBtn);
+            altStack.Children.Add(linkRow);
+
+            var imgBtns = new Grid();
+            imgBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            imgBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
+            imgBtns.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var pasteImgBtn = MakeSoftBtn("이미지 붙여넣기 (Ctrl+V)", delegate { PasteQrFromClipboard(); });
+            Grid.SetColumn(pasteImgBtn, 0);
+            imgBtns.Children.Add(pasteImgBtn);
+            var fileImgBtn = MakeSoftBtn("QR 사진 파일 열기", delegate { OpenQrImageFile(); });
+            Grid.SetColumn(fileImgBtn, 2);
+            imgBtns.Children.Add(fileImgBtn);
+            altStack.Children.Add(imgBtns);
+
+            altExpander.Content = altStack;
+            pairStack.Children.Add(altExpander);
+
+            _pairCard.Child = pairStack;
+            root.Children.Add(_pairCard);
+
+            // ---- 2. 고양이 현재 상태 카드 ----
             var statusCard = MakeCard();
             var statusGrid = new Grid();
             statusGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(120) });
@@ -266,154 +460,6 @@ namespace CatCamDesktop
             statusCard.Child = statusOuter;
             root.Children.Add(statusCard);
 
-            // ---- 2. QR / 초대 링크로 내 폰 캐릭터 옮겨오기 카드 ----
-            var pairCard = MakeCard();
-            var pairStack = new StackPanel();
-
-            pairStack.Children.Add(new TextBlock
-            {
-                Text = "내 폰 캐릭터 · 집 QR로 옮겨오기",
-                FontSize = 16,
-                FontWeight = FontWeights.Bold,
-                Foreground = new SolidColorBrush(Ink900)
-            });
-            pairStack.Children.Add(new TextBlock
-            {
-                Text = "폰 냥캠 앱 → [설정] → [가족 초대하기]에서 '초대 코드(QR)' 또는 '카톡 링크'를 열어 PC와 연결하세요.",
-                FontSize = 12.5,
-                Foreground = new SolidColorBrush(Ink500),
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 4, 0, 12)
-            });
-
-            // PC 이름 입력
-            var nameRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(95) });
-            nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            nameRow.Children.Add(new TextBlock
-            {
-                Text = "이 PC 이름",
-                FontSize = 13,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Ink700),
-                VerticalAlignment = VerticalAlignment.Center
-            });
-            _pcNameBox = new TextBox
-            {
-                Text = _cfg.PcName,
-                Padding = new Thickness(10, 7, 10, 7),
-                FontSize = 13,
-                Background = new SolidColorBrush(BgTile),
-                BorderThickness = new Thickness(0)
-            };
-            Grid.SetColumn(_pcNameBox, 1);
-            nameRow.Children.Add(_pcNameBox);
-            pairStack.Children.Add(nameRow);
-
-            // QR 스캔 버튼 3개
-            var qrBtnRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            qrBtnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            qrBtnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            qrBtnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            qrBtnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            qrBtnRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            _webcamBtn = MakePrimaryBtn("웹캠으로 QR 찍기", delegate { ToggleWebcam(); });
-            Grid.SetColumn(_webcamBtn, 0);
-            qrBtnRow.Children.Add(_webcamBtn);
-
-            var pasteImgBtn = MakeSoftBtn("이미지 붙여넣기", delegate { PasteQrFromClipboard(); });
-            Grid.SetColumn(pasteImgBtn, 2);
-            qrBtnRow.Children.Add(pasteImgBtn);
-
-            var fileImgBtn = MakeSoftBtn("QR 사진 열기", delegate { OpenQrImageFile(); });
-            Grid.SetColumn(fileImgBtn, 4);
-            qrBtnRow.Children.Add(fileImgBtn);
-
-            pairStack.Children.Add(qrBtnRow);
-
-            // 웹캠 미리보기 박스 (평소엔 접혀있다가 누르면 펼쳐짐)
-            _webcamBox = new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(0x15, 0x1B, 0x24)),
-                CornerRadius = new CornerRadius(14),
-                Margin = new Thickness(0, 0, 0, 10),
-                Padding = new Thickness(8),
-                Visibility = Visibility.Collapsed
-            };
-            var wcStack = new StackPanel();
-            _camSelect = new ComboBox { Margin = new Thickness(0, 0, 0, 6), FontSize = 12 };
-            _camSelect.SelectionChanged += delegate { if (_webcamRunning) RestartSelectedWebcam(); };
-            wcStack.Children.Add(_camSelect);
-            _webcamImage = new System.Windows.Controls.Image { Height = 220, Stretch = Stretch.Uniform };
-            wcStack.Children.Add(_webcamImage);
-            wcStack.Children.Add(new TextBlock
-            {
-                Text = "폰 화면의 QR 코드를 카메라에 비추면 자동으로 인식합니다.",
-                Foreground = Brushes.White,
-                FontSize = 12,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Margin = new Thickness(0, 6, 0, 2)
-            });
-            _webcamBox.Child = wcStack;
-            pairStack.Children.Add(_webcamBox);
-
-            // 초대 링크 / URI 직접 붙여넣기
-            var linkRow = new Grid();
-            linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(8) });
-            linkRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            _linkBox = new TextBox
-            {
-                Padding = new Thickness(10, 8, 10, 8),
-                FontSize = 12.5,
-                Background = new SolidColorBrush(BgTile),
-                BorderThickness = new Thickness(0),
-                ToolTip = "카톡 초대 링크(https://catcam-f6d62.web.app/join?...)나 catcam:// 주소를 붙여넣으세요"
-            };
-            Grid.SetColumn(_linkBox, 0);
-            linkRow.Children.Add(_linkBox);
-
-            var joinLinkBtn = MakePrimaryBtn("링크 연결", delegate
-            {
-                Task unused = HandleQrOrUriAsync(_linkBox.Text);
-            });
-            joinLinkBtn.Padding = new Thickness(14, 8, 14, 8);
-            Grid.SetColumn(joinLinkBtn, 2);
-            linkRow.Children.Add(joinLinkBtn);
-
-            pairStack.Children.Add(new TextBlock
-            {
-                Text = "또는 카톡 초대 링크 · catcam:// 코드 붙여넣기",
-                FontSize = 12,
-                Foreground = new SolidColorBrush(Ink500),
-                Margin = new Thickness(0, 2, 0, 6)
-            });
-            pairStack.Children.Add(linkRow);
-
-            // 결과 피드백 배너
-            _pairFeedback = new TextBlock
-            {
-                Text = "",
-                FontSize = 12.5,
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = new SolidColorBrush(TossBlueText)
-            };
-            _pairFeedbackBox = new Border
-            {
-                Background = new SolidColorBrush(TossBlueSoft),
-                CornerRadius = new CornerRadius(10),
-                Padding = new Thickness(12, 9, 12, 9),
-                Margin = new Thickness(0, 10, 0, 0),
-                Visibility = Visibility.Collapsed,
-                Child = _pairFeedback
-            };
-            pairStack.Children.Add(_pairFeedbackBox);
-
-            pairCard.Child = pairStack;
-            root.Children.Add(pairCard);
-
             // ---- 3. 실시간 카메라 보기 카드 ----
             var camCard = MakeCard();
             var camOuter = new StackPanel();
@@ -426,7 +472,7 @@ namespace CatCamDesktop
             });
             camOuter.Children.Add(new TextBlock
             {
-                Text = "집에 등록된 카메라나 카메라 QR(catcam://pair)을 스캔하면 PC에서 바로 라이브 영상을 볼 수 있어요.",
+                Text = "폰 냥캠과 연결되면 집에 등록된 카메라 라이브 영상을 PC에서도 바로 볼 수 있어요.",
                 FontSize = 12.5,
                 Foreground = new SolidColorBrush(Ink500),
                 TextWrapping = TextWrapping.Wrap,
@@ -473,15 +519,14 @@ namespace CatCamDesktop
             _chkAutoStart.Unchecked += delegate { SetAutoStart(false); };
             setStack.Children.Add(_chkAutoStart);
 
-            var sliderHeader = new DockPanel { Margin = new Thickness(0, 0, 0, 4) };
-            sliderHeader.Children.Add(new TextBlock
+            setStack.Children.Add(new TextBlock
             {
                 Text = "바탕화면 고양이 크기",
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = new SolidColorBrush(Ink700)
+                Foreground = new SolidColorBrush(Ink700),
+                Margin = new Thickness(0, 0, 0, 4)
             });
-            setStack.Children.Add(sliderHeader);
 
             _sizeSlider = new Slider
             {
@@ -509,7 +554,10 @@ namespace CatCamDesktop
             Grid.SetColumn(resetPosBtn, 0);
             bottomRow.Children.Add(resetPosBtn);
 
-            var disconnectBtn = MakeSoftBtn("집 연결 끊기", delegate { DisconnectHome(); });
+            var disconnectBtn = MakeSoftBtn("집 연결 끊기 (토큰 초기화)", delegate
+            {
+                Task unused = DisconnectHomeAsync();
+            });
             Grid.SetColumn(disconnectBtn, 2);
             bottomRow.Children.Add(disconnectBtn);
 
@@ -517,6 +565,150 @@ namespace CatCamDesktop
             setCard.Child = setStack;
             root.Children.Add(setCard);
         }
+
+        // ---- PC QR 세션 발급 및 폴링 ----
+
+        private async Task GeneratePcQrSessionAsync()
+        {
+            if (!_fb.IsConfigured)
+            {
+                _qrTimerText.Text = "Firebase 설정(catcam.env)이 없어요.";
+                return;
+            }
+            if (_activeQrSession != null)
+            {
+                await _fb.DeletePcPairingAsync(_activeQrSession.Sid);
+                _activeQrSession = null;
+            }
+
+            try
+            {
+                _refreshQrBtn.IsEnabled = false;
+                _qrTimerText.Text = "새 QR 코드를 만들고 있어요...";
+                _cfg.PcName = string.IsNullOrWhiteSpace(_pcNameBox.Text) ? "윈도우 PC" : _pcNameBox.Text.Trim();
+                ConfigStore.Save(_cfg);
+
+                PcPairingSession session = await _fb.CreatePcPairingSessionAsync(_cfg.PcName);
+                _activeQrSession = session;
+                _qrDisplayImage.Source = RenderQrBitmap(session.QrUri);
+                UpdateQrCountdownText();
+                StartQrPolling();
+            }
+            catch (Exception ex)
+            {
+                _qrTimerText.Text = "QR 생성 실패";
+                ShowFeedback(ex.Message, true);
+            }
+            finally
+            {
+                _refreshQrBtn.IsEnabled = true;
+            }
+        }
+
+        private void StartQrPolling()
+        {
+            if (_qrPollTimer == null)
+            {
+                _qrPollTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+                _qrPollTimer.Tick += delegate { OnQrPollTick(); };
+            }
+            if (!_qrPollTimer.IsEnabled) _qrPollTimer.Start();
+        }
+
+        private void StopQrPolling()
+        {
+            if (_qrPollTimer != null && _qrPollTimer.IsEnabled) _qrPollTimer.Stop();
+        }
+
+        private void OnQrPollTick()
+        {
+            if (!IsVisible || !string.IsNullOrEmpty(_cfg.HomeId))
+            {
+                StopQrPolling();
+                return;
+            }
+            if (_activeQrSession == null) return;
+
+            if (DateTime.UtcNow >= _activeQrSession.ExpiresAtUtc)
+            {
+                _qrTimerText.Text = "QR 유효시간(3분) 만료 — '새 QR 발급'을 눌러주세요";
+                _qrDisplayImage.Opacity = 0.25;
+                string expiredSid = _activeQrSession.Sid;
+                _activeQrSession = null;
+                Task unused = _fb.DeletePcPairingAsync(expiredSid);
+                return;
+            }
+
+            _qrDisplayImage.Opacity = 1.0;
+            UpdateQrCountdownText();
+
+            if (!_qrPollBusy)
+            {
+                Task unused = PollQrApprovalOnceAsync();
+            }
+        }
+
+        private void UpdateQrCountdownText()
+        {
+            if (_activeQrSession == null) return;
+            TimeSpan left = _activeQrSession.ExpiresAtUtc - DateTime.UtcNow;
+            if (left.TotalSeconds < 0) left = TimeSpan.Zero;
+            _qrTimerText.Text = string.Format("{0}:{1:00} 뒤 만료 · 폰에서 QR을 찍어주세요", (int)left.TotalMinutes, left.Seconds);
+        }
+
+        private async Task PollQrApprovalOnceAsync()
+        {
+            if (_qrPollBusy || _activeQrSession == null) return;
+            _qrPollBusy = true;
+            string sid = _activeQrSession.Sid;
+            try
+            {
+                PcPairingPollResult res = await _fb.PollPcPairingAsync(sid);
+                if (res == null) return;
+                if (res.State == "ok" && !string.IsNullOrEmpty(res.HomeId))
+                {
+                    _activeQrSession = null;
+                    StopQrPolling();
+                    await _fb.DeletePcPairingAsync(sid);
+                    _cfg.HomeId = res.HomeId;
+                    ConfigStore.Save(_cfg);
+                    ShowFeedback("폰과 안전하게 연결됐어요! 고양이 상태를 불러옵니다.", false);
+                    if (RefreshHomeRequested != null) RefreshHomeRequested();
+                }
+                else if (res.State == "no")
+                {
+                    _activeQrSession = null;
+                    await _fb.DeletePcPairingAsync(sid);
+                    ShowFeedback("폰에서 연결이 거절됐어요. 다시 시도하려면 '새 QR 발급'을 눌러주세요.", true);
+                }
+            }
+            catch { }
+            finally
+            {
+                _qrPollBusy = false;
+            }
+        }
+
+        private static BitmapImage RenderQrBitmap(string content)
+        {
+            var writer = new BarcodeWriter
+            {
+                Format = BarcodeFormat.QR_CODE,
+                Options = new EncodingOptions
+                {
+                    Width = 240,
+                    Height = 240,
+                    Margin = 1,
+                    PureBarcode = true
+                }
+            };
+            using (Bitmap bmp = writer.Write(content))
+            {
+                return ToBitmapImage(bmp);
+            }
+        }
+
+        // ---- 보조 QR/링크 처리 ----
 
         private void AddPoseBtn(Grid grid, int col, string label, CatAnimMode mode)
         {
@@ -618,15 +810,13 @@ namespace CatCamDesktop
             }
         }
 
-        // ---- QR / 링크 처리 ----
-
         private async Task HandleQrOrUriAsync(string raw)
         {
             if (_qrHandling) return;
             ParsedQrResult parsed = InviteParser.Parse(raw);
             if (parsed == null)
             {
-                ShowFeedback("인식할 수 있는 냥캠 QR 또는 초대 링크가 아닙니다.", true);
+                ShowFeedback("인식할 수 있는 냥캠 초대 링크 또는 QR이 아닙니다.", true);
                 return;
             }
 
@@ -641,7 +831,7 @@ namespace CatCamDesktop
                     string uri = parsed.Camera.ToUri();
                     if (!_cfg.LocalCameraUris.Contains(uri)) _cfg.LocalCameraUris.Add(uri);
                     ConfigStore.Save(_cfg);
-                    ShowFeedback("카메라 '" + parsed.Camera.Name + "'를 등록했습니다! 아래 '라이브 보기'를 눌러보세요.", false);
+                    ShowFeedback("카메라 '" + parsed.Camera.Name + "'를 등록했습니다!", false);
                     RebuildCameraList(_lastSnap);
                     return;
                 }
@@ -685,7 +875,7 @@ namespace CatCamDesktop
                                 return;
                             }
                         }
-                        ShowFeedback("수락 대기 시간(90초)이 지났습니다. 다시 요청해 주세요.", true);
+                        ShowFeedback("수락 대기 시간(90초)이 지났습니다.", true);
                     }
                 }
             }
@@ -705,136 +895,6 @@ namespace CatCamDesktop
             _pairFeedbackBox.Background = new SolidColorBrush(isError ? Color.FromRgb(0xFF, 0xEC, 0xEE) : TossBlueSoft);
             _pairFeedback.Foreground = new SolidColorBrush(isError ? RedMain : TossBlueText);
             _pairFeedback.Text = msg;
-        }
-
-        // ---- 웹캠 QR 스캔 (AForge + ZXing) ----
-
-        private void ToggleWebcam()
-        {
-            if (_webcamRunning)
-            {
-                StopWebcam();
-                return;
-            }
-
-            try
-            {
-                _videoDevices = new FilterInfoCollection(FilterCategory.VideoInputDevice);
-                if (_videoDevices == null || _videoDevices.Count == 0)
-                {
-                    ShowFeedback("연결된 웹캠을 찾지 못했어요. 폰 QR을 캡처해서 '이미지 붙여넣기'나 '링크 연결'을 이용하세요!", true);
-                    return;
-                }
-
-                _camSelect.Items.Clear();
-                for (int i = 0; i < _videoDevices.Count; i++)
-                {
-                    _camSelect.Items.Add(_videoDevices[i].Name);
-                }
-                _camSelect.SelectedIndex = 0;
-
-                _webcamBox.Visibility = Visibility.Visible;
-                _webcamBtn.Content = "웹캠 끄기";
-                _webcamRunning = true;
-                StartWebcamIndex(0);
-            }
-            catch (Exception ex)
-            {
-                ShowFeedback("웹캠을 열 수 없습니다: " + ex.Message, true);
-                StopWebcam();
-            }
-        }
-
-        private void RestartSelectedWebcam()
-        {
-            int idx = _camSelect.SelectedIndex;
-            if (idx < 0) return;
-            if (_captureDevice != null)
-            {
-                try { _captureDevice.SignalToStop(); _captureDevice.WaitForStop(); } catch { }
-                _captureDevice = null;
-            }
-            StartWebcamIndex(idx);
-        }
-
-        private void StartWebcamIndex(int index)
-        {
-            if (_videoDevices == null || index < 0 || index >= _videoDevices.Count) return;
-            _captureDevice = new VideoCaptureDevice(_videoDevices[index].MonikerString);
-            _captureDevice.NewFrame += OnWebcamFrame;
-            _captureDevice.Start();
-        }
-
-        private void OnWebcamFrame(object sender, NewFrameEventArgs eventArgs)
-        {
-            Bitmap bmpCopy = null;
-            try
-            {
-                bmpCopy = (Bitmap)eventArgs.Frame.Clone();
-            }
-            catch
-            {
-                return;
-            }
-
-            string decoded = null;
-            DateTime now = DateTime.UtcNow;
-            if ((now - _lastScanAttempt).TotalMilliseconds > 250 && !_qrHandling)
-            {
-                _lastScanAttempt = now;
-                try
-                {
-                    var reader = new BarcodeReader { AutoRotate = true };
-                    reader.Options.TryHarder = true;
-                    Result res = reader.Decode(bmpCopy);
-                    if (res != null && !string.IsNullOrEmpty(res.Text))
-                    {
-                        decoded = res.Text;
-                    }
-                }
-                catch { }
-            }
-
-            try
-            {
-                BitmapImage imgSource = ToBitmapImage(bmpCopy);
-                bmpCopy.Dispose();
-                Dispatcher.BeginInvoke(new Action(delegate
-                {
-                    if (_webcamRunning) _webcamImage.Source = imgSource;
-                    if (!string.IsNullOrEmpty(decoded))
-                    {
-                        ParsedQrResult check = InviteParser.Parse(decoded);
-                        if (check != null)
-                        {
-                            StopWebcam();
-                            _linkBox.Text = decoded;
-                            Task unused = HandleQrOrUriAsync(decoded);
-                        }
-                    }
-                }));
-            }
-            catch
-            {
-                bmpCopy.Dispose();
-            }
-        }
-
-        private void StopWebcam()
-        {
-            _webcamRunning = false;
-            if (_captureDevice != null)
-            {
-                try
-                {
-                    _captureDevice.NewFrame -= OnWebcamFrame;
-                    _captureDevice.SignalToStop();
-                }
-                catch { }
-                _captureDevice = null;
-            }
-            if (_webcamBtn != null) _webcamBtn.Content = "웹캠으로 QR 찍기";
-            if (_webcamBox != null) _webcamBox.Visibility = Visibility.Collapsed;
         }
 
         private void PasteQrFromClipboard()
@@ -893,7 +953,7 @@ namespace CatCamDesktop
             Result res = reader.Decode(bmp);
             if (res == null || string.IsNullOrEmpty(res.Text))
             {
-                ShowFeedback("이미지에서 QR 코드를 찾지 못했어요. QR 부분이 선명하게 잘린 사진으로 다시 시도해 주세요.", true);
+                ShowFeedback("이미지에서 QR 코드를 찾지 못했어요.", true);
                 return;
             }
             _linkBox.Text = res.Text;
@@ -928,8 +988,6 @@ namespace CatCamDesktop
             }
         }
 
-        // ---- 설정 헬퍼 ----
-
         private void SetTopmost(bool on)
         {
             _cfg.Topmost = on;
@@ -937,12 +995,17 @@ namespace CatCamDesktop
             ConfigStore.Save(_cfg);
         }
 
-        private void DisconnectHome()
+        private async Task DisconnectHomeAsync()
         {
-            _cfg.HomeId = "";
-            ConfigStore.Save(_cfg);
-            ShowFeedback("집 연결을 해제했어요.", false);
+            if (_activeQrSession != null)
+            {
+                await _fb.DeletePcPairingAsync(_activeQrSession.Sid);
+                _activeQrSession = null;
+            }
+            await _fb.LeaveHomeAndRotateAsync();
+            ShowFeedback("집 연결을 끊고 PC 보안 토큰도 새로 초기화했어요.", false);
             UpdateSnapshot(null, CatStatusHelper.FromPetStatus(_cfg.ManualMode), "미리보기 모드");
+            await GeneratePcQrSessionAsync();
         }
 
         private static bool IsAutoStartRegistered()
@@ -979,8 +1042,6 @@ namespace CatCamDesktop
             }
             catch { }
         }
-
-        // ---- UI 스타일 헬퍼 ----
 
         private static Border MakeCard()
         {

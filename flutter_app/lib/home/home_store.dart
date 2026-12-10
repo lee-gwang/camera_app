@@ -31,6 +31,7 @@ class HomeStore extends ChangeNotifier {
 
   /// 집 한 곳에 들어올 수 있는 사람 수 (카메라 1대를 볼 수 있는 사람 수와 같다).
   static const maxMembers = PairingStore.maxViewers;
+  static const maxPcViewers = 5;
   static const inviteValid = Duration(minutes: 10);
 
   /// 읽어 오는 기록 날 수 (기록 화면에서 이전 날짜로 넘겨 볼 수 있는 범위).
@@ -61,6 +62,7 @@ class HomeStore extends ChangeNotifier {
   String? uid;
   String ownerUid = '';
   List<HomeMember> members = const [];
+  List<PcViewerInfo> pcViewers = const [];
   CurrentStatus? status;
   Map<String, int> totals = const {};
   Map<String, List<String>> badges = const {};
@@ -142,6 +144,16 @@ class HomeStore extends ChangeNotifier {
     members = [
       for (final id in ids) HomeMember(id, (names[id] as String?) ?? PairingStore.defaultViewerName, isOwner: id == ownerUid),
     ];
+    final pcRaw = Map<String, dynamic>.from(d['pcViewers'] as Map? ?? {});
+    pcViewers = [
+      for (final e in pcRaw.entries)
+        if (e.value is Map)
+          PcViewerInfo(
+            e.key,
+            ((e.value as Map)['name'] as String?) ?? '윈도우 PC',
+            ((e.value as Map)['at'] as num?)?.toInt() ?? 0,
+          ),
+    ]..sort((a, b) => b.at.compareTo(a.at));
     status = CurrentStatus.fromMap(d['status']);
     _pushNativeStatus();
     totals = {
@@ -194,6 +206,7 @@ class HomeStore extends ChangeNotifier {
     ready = false;
     ownerUid = '';
     members = const [];
+    pcViewers = const [];
     status = null;
     totals = const {};
     badges = const {};
@@ -254,6 +267,68 @@ class HomeStore extends ChangeNotifier {
     return link
         ? Uri(scheme: 'https', host: inviteHost, path: '/join', queryParameters: q).toString()
         : Uri(scheme: 'catcam', host: 'join', queryParameters: q).toString();
+  }
+
+  /// PC QR 코드인지 (catcam://pc?sid=...&sec=...&uid=...&pc=...).
+  static ({String sid, String sec, String pcUid, String pcName})? parsePcPairing(String? text) {
+    final uri = Uri.tryParse(text?.trim() ?? '');
+    if (uri == null || uri.scheme != 'catcam' || uri.host != 'pc') return null;
+    final sid = uri.queryParameters['sid'] ?? '';
+    final sec = uri.queryParameters['sec'] ?? '';
+    final pcUid = uri.queryParameters['uid'] ?? '';
+    final pcName = (uri.queryParameters['pc'] ?? '윈도우 PC').trim();
+    if (!RegExp(r'^[0-9a-f]{32}$').hasMatch(sid)) return null;
+    if (!RegExp(r'^[0-9a-f]{24}$').hasMatch(sec)) return null;
+    if (pcUid.isEmpty || pcUid.length > 64) return null;
+    return (sid: sid, sec: sec, pcUid: pcUid, pcName: pcName.isEmpty ? '윈도우 PC' : pcName);
+  }
+
+  /// 폰에서 PC QR을 찍고 '연결 허용'을 눌렀을 때:
+  /// PC를 읽기 전용 뷰어(pcViewers)로 등록하고 pc_pairings/{sid}를 승인 완료로 바꾼다.
+  Future<String?> approvePcPairing({
+    required String sid,
+    required String sec,
+    required String pcUid,
+    required String pcName,
+  }) async {
+    if (!available || !ready || homeId == null || uid == null) {
+      return '인터넷에 연결된 뒤 다시 해 주세요';
+    }
+    final alreadyLinked = pcViewers.any((p) => p.uid == pcUid);
+    if (!alreadyLinked && pcViewers.length >= maxPcViewers) {
+      return 'PC는 최대 $maxPcViewers대까지 연결할 수 있어요. 사용하지 않는 PC를 먼저 해제해 주세요.';
+    }
+    final safeName = pcName.length > 40 ? pcName.substring(0, 40) : pcName;
+    final batch = _db.batch()
+      ..update(_db.collection('pc_pairings').doc(sid), {
+        'sec': sec,
+        'state': 'ok',
+        'homeId': homeId!,
+        'byUid': uid!,
+      })
+      ..update(_home, {
+        'pcViewers.$pcUid': {
+          'name': safeName,
+          'at': DateTime.now().millisecondsSinceEpoch,
+        },
+      });
+    try {
+      await batch.commit();
+      return null;
+    } on FirebaseException catch (e) {
+      debugPrint('approvePcPairing failed: $e');
+      return e.code == 'permission-denied' || e.code == 'not-found'
+          ? 'PC 화면의 QR이 만료되었거나 이미 사용됐어요. PC에서 새 QR을 띄워주세요.'
+          : 'PC 연결에 실패했어요 (${e.code})';
+    }
+  }
+
+  /// 연결된 PC 바탕화면 뷰어를 내 집에서 원격 해제한다.
+  Future<void> removePcViewer(String pcUid) async {
+    if (!ready || homeId == null) return;
+    await _home.update({'pcViewers.$pcUid': FieldValue.delete()}).catchError((Object e) {
+      debugPrint('removePcViewer failed: $e');
+    });
   }
 
   /// 초대 링크인지. QR(catcam://join?home=..&code=..)이면 (homeId, code, false),

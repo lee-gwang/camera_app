@@ -245,6 +245,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
                 // 3. 카메라 · 기기
                 const _SectionHeader('카메라 · 기기'),
+                if (home.available)
+                  _SettingRow(
+                    graphic: TossGraphicKind.qrCode,
+                    title: 'PC 바탕화면 연결하기',
+                    subtitle: 'PC 화면의 QR을 찍어 고양이를 바탕화면에 띄워요',
+                    trailingText: home.pcViewers.isNotEmpty ? '${home.pcViewers.length}대 연결' : null,
+                    highlightTrailing: home.pcViewers.isNotEmpty,
+                    onTap: () => _showPcConnectSheet(context),
+                  ),
                 _SettingRow(
                   graphic: TossGraphicKind.cameraDevice,
                   title: '연동된 카메라 관리',
@@ -616,6 +625,92 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       ),
     );
     if (ok == true) pairing.removeCamera(saved.id);
+  }
+
+  void _showPcConnectSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => ListenableBuilder(
+        listenable: home,
+        builder: (ctx, _) {
+          final pcs = home.pcViewers;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'PC 바탕화면 연결',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: TossColors.ink900),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    pcs.isEmpty
+                        ? '윈도우 냥캠 앱에 뜬 QR 코드를 이 폰으로 찍으면 내 고양이와 카메라가 PC에 연결돼요.'
+                        : '최대 ${HomeStore.maxPcViewers}대의 PC와 읽기 전용으로 연결할 수 있어요.',
+                    style: const TextStyle(fontSize: 13, color: TossColors.ink500),
+                  ),
+                  const SizedBox(height: 12),
+                  for (final pc in pcs)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: TossColors.tileGray,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Row(
+                        children: [
+                          const TossGraphic(TossGraphicKind.qrCode, size: 28),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(pc.name, style: const TextStyle(fontWeight: FontWeight.w700, color: TossColors.ink900)),
+                                const Text('읽기 전용 · 바탕화면 동기화 중', style: TextStyle(fontSize: 12, color: TossColors.ink500)),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () async {
+                              await home.removePcViewer(pc.uid);
+                              if (context.mounted) showToast(context, "'${pc.name}' 연결을 끊었어요");
+                            },
+                            child: const Text('해제', style: TextStyle(color: TossColors.red)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  if (pcs.length < HomeStore.maxPcViewers) ...[
+                    const SizedBox(height: 6),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: TossColors.blue,
+                          foregroundColor: TossColors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                        ),
+                        onPressed: () async {
+                          Navigator.pop(ctx);
+                          final res = await scanAndConnectPc(context);
+                          if (res != null && context.mounted) showToast(context, res.message);
+                        },
+                        child: const Text('PC 화면 QR 찍기', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
   }
 }
 

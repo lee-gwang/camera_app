@@ -1,12 +1,27 @@
 using System;
 using System.Collections.Generic;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
 
 namespace CatCamDesktop
 {
+    public class PcPairingSession
+    {
+        public string Sid { get; set; }
+        public string Sec { get; set; }
+        public string QrUri { get; set; }
+        public DateTime ExpiresAtUtc { get; set; }
+    }
+
+    public class PcPairingPollResult
+    {
+        public string State { get; set; }
+        public string HomeId { get; set; }
+    }
+
     public class FirebaseHomeClient
     {
         private static readonly JavaScriptSerializer Json = new JavaScriptSerializer();
@@ -95,10 +110,135 @@ namespace CatCamDesktop
             }
         }
 
+        // ---- PC가 QR을 띄우고 폰이 스캔해 승인하는 1회용 보안 세션 ----
+
+        public async Task<PcPairingSession> CreatePcPairingSessionAsync(string pcName)
+        {
+            await EnsureAuthAsync();
+            string safeName = string.IsNullOrWhiteSpace(pcName) ? "윈도우 PC" : pcName.Trim();
+            if (safeName.Length > 40) safeName = safeName.Substring(0, 40);
+
+            string sid = RandomHex(16); // 32 hex chars
+            string sec = RandomHex(12); // 24 hex chars
+            DateTime expiresUtc = DateTime.UtcNow.AddMinutes(3);
+            string expiresRfc3339 = expiresUtc.ToString("yyyy-MM-ddTHH:mm:ssZ");
+
+            string url = string.Format(
+                "https://firestore.googleapis.com/v1/projects/{0}/databases/(default)/documents/pc_pairings/{1}?currentDocument.exists=false",
+                EnvConfig.ProjectId, sid);
+
+            var payload = new Dictionary<string, object>
+            {
+                {
+                    "fields", new Dictionary<string, object>
+                    {
+                        { "pcUid", StrVal(_cfg.Uid) },
+                        { "pcName", StrVal(safeName) },
+                        { "sec", StrVal(sec) },
+                        { "state", StrVal("wait") },
+                        { "expiresAt", new Dictionary<string, object> { { "timestampValue", expiresRfc3339 } } }
+                    }
+                }
+            };
+
+            HttpResponseMessage resp = await SendAuthAsync(new HttpMethod("PATCH"), url, Json.Serialize(payload));
+            string body = await resp.Content.ReadAsStringAsync();
+            if (!resp.IsSuccessStatusCode)
+            {
+                throw new InvalidOperationException("QR 세션 생성 실패: " + ExtractErrorMessage(body));
+            }
+
+            string qrUri = string.Format("catcam://pc?sid={0}&sec={1}&uid={2}&pc={3}",
+                sid,
+                sec,
+                Uri.EscapeDataString(_cfg.Uid),
+                Uri.EscapeDataString(safeName));
+
+            return new PcPairingSession
+            {
+                Sid = sid,
+                Sec = sec,
+                QrUri = qrUri,
+                ExpiresAtUtc = expiresUtc
+            };
+        }
+
+        public async Task<PcPairingPollResult> PollPcPairingAsync(string sid)
+        {
+            if (string.IsNullOrEmpty(sid)) return null;
+            await EnsureAuthAsync();
+
+            string url = string.Format(
+                "https://firestore.googleapis.com/v1/projects/{0}/databases/(default)/documents/pc_pairings/{1}",
+                EnvConfig.ProjectId, sid);
+
+            HttpResponseMessage resp = await SendAuthAsync(HttpMethod.Get, url, null);
+            if (!resp.IsSuccessStatusCode) return null;
+
+            string body = await resp.Content.ReadAsStringAsync();
+            var doc = Json.Deserialize<Dictionary<string, object>>(body);
+            var fields = GetDictObj(doc, "fields");
+            if (fields == null) return null;
+
+            return new PcPairingPollResult
+            {
+                State = ReadFsString(fields, "state"),
+                HomeId = ReadFsString(fields, "homeId")
+            };
+        }
+
+        public async Task DeletePcPairingAsync(string sid)
+        {
+            if (string.IsNullOrEmpty(sid)) return;
+            try
+            {
+                await EnsureAuthAsync();
+                string url = string.Format(
+                    "https://firestore.googleapis.com/v1/projects/{0}/databases/(default)/documents/pc_pairings/{1}",
+                    EnvConfig.ProjectId, sid);
+                await SendAuthAsync(HttpMethod.Delete, url, null);
+            }
+            catch { }
+        }
+
         /// <summary>
-        /// QR 초대 (catcam://join?home=...&code=...)로 집 문서에 바로 합류한다.
-        /// firestore.rules: changed.hasOnly(['members','names','joinCode']) &amp; onlyMyName &amp; invites/{code}.kind=='qr'
+        /// PC 연결 끊기: 서버 pcViewers에서 내 UID를 지우고 로컬 자격 증명도 새로 교체(토큰 회전)한다.
         /// </summary>
+        public async Task LeaveHomeAndRotateAsync()
+        {
+            string oldHome = _cfg.HomeId;
+            string oldUid = _cfg.Uid;
+            if (!string.IsNullOrEmpty(oldHome) && !string.IsNullOrEmpty(oldUid) && IsConfigured)
+            {
+                try
+                {
+                    await EnsureAuthAsync();
+                    string url = string.Format(
+                        "https://firestore.googleapis.com/v1/projects/{0}/databases/(default)/documents/homes/{1}?updateMask.fieldPaths={2}",
+                        EnvConfig.ProjectId,
+                        oldHome,
+                        Uri.EscapeDataString("pcViewers." + oldUid));
+                    await SendAuthAsync(new HttpMethod("PATCH"), url, "{\"fields\":{}}");
+                }
+                catch { }
+            }
+
+            _cfg.HomeId = "";
+            _cfg.Uid = "";
+            _cfg.RefreshToken = "";
+            _idToken = null;
+            _tokenExpiresAt = DateTime.MinValue;
+            ConfigStore.Save(_cfg);
+
+            try
+            {
+                if (IsConfigured) await EnsureAuthAsync();
+            }
+            catch { }
+        }
+
+        // ---- 보조: 기존 가족 초대 (QR/카톡 링크) 호환 유지 ----
+
         public async Task JoinByQrAsync(string homeId, string code, string pcName)
         {
             await EnsureAuthAsync();
@@ -161,9 +301,6 @@ namespace CatCamDesktop
             ConfigStore.Save(_cfg);
         }
 
-        /// <summary>
-        /// 링크 초대 (https://catcam-f6d62.web.app/join?home=...&code=...)로 수락 대기 요청을 보낸다.
-        /// </summary>
         public async Task RequestJoinByLinkAsync(string homeId, string code, string pcName)
         {
             await EnsureAuthAsync();
@@ -198,9 +335,6 @@ namespace CatCamDesktop
             }
         }
 
-        /// <summary>
-        /// 링크 초대 수락 상태 폴링: "wait", "ok", "no", or "gone"
-        /// </summary>
         public async Task<string> PollLinkRequestStateAsync(string homeId)
         {
             await EnsureAuthAsync();
@@ -209,11 +343,8 @@ namespace CatCamDesktop
                 EnvConfig.ProjectId, homeId, _cfg.Uid);
 
             HttpResponseMessage resp = await SendAuthAsync(HttpMethod.Get, url, null);
-            if (!resp.IsSuccessStatusCode)
-            {
-                // 수락 후 집 멤버가 되어 requests를 읽거나 이미 합류했는지 확인
-                return "wait";
-            }
+            if (!resp.IsSuccessStatusCode) return "wait";
+
             string body = await resp.Content.ReadAsStringAsync();
             var doc = Json.Deserialize<Dictionary<string, object>>(body);
             var fields = GetDictObj(doc, "fields");
@@ -235,7 +366,8 @@ namespace CatCamDesktop
             {
                 if ((int)resp.StatusCode == 403 || (int)resp.StatusCode == 404)
                 {
-                    return null;
+                    // 폰에서 이 PC 연결을 해제했거나 집이 없어짐
+                    return new HomeSnapshot { HomeId = "" };
                 }
                 string errBody = await resp.Content.ReadAsStringAsync();
                 throw new InvalidOperationException("집 정보 조회 실패: " + ExtractErrorMessage(errBody));
@@ -248,7 +380,6 @@ namespace CatCamDesktop
 
             var snap = new HomeSnapshot { HomeId = homeId };
 
-            // names map
             var namesMap = ReadFsMap(fields, "names");
             if (namesMap != null)
             {
@@ -259,7 +390,6 @@ namespace CatCamDesktop
                 }
             }
 
-            // status map: {k, n, at, src}
             var statusMap = ReadFsMap(fields, "status");
             if (statusMap != null)
             {
@@ -269,7 +399,6 @@ namespace CatCamDesktop
                 snap.StatusByAi = ReadFsString(statusMap, "src") == "ai";
             }
 
-            // cameras array
             var camsArr = ReadFsArray(fields, "cameras");
             if (camsArr != null)
             {
@@ -284,7 +413,6 @@ namespace CatCamDesktop
                 }
             }
 
-            // totals map
             var totalsMap = ReadFsMap(fields, "totals");
             if (totalsMap != null)
             {
@@ -328,6 +456,18 @@ namespace CatCamDesktop
                 req.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
             }
             return await _http.SendAsync(req);
+        }
+
+        private static string RandomHex(int byteCount)
+        {
+            var buf = new byte[byteCount];
+            using (var rng = RandomNumberGenerator.Create())
+            {
+                rng.GetBytes(buf);
+            }
+            var sb = new StringBuilder(byteCount * 2);
+            for (int i = 0; i < buf.Length; i++) sb.Append(buf[i].ToString("x2"));
+            return sb.ToString();
         }
 
         // ---- Firestore REST Value Helpers ----

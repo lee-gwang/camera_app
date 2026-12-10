@@ -72,14 +72,14 @@ class _CatCamAppState extends State<CatCamApp> {
 
   /// 폰 기본 카메라로 냥캠 QR을 찍어서 들어온 경우: 카메라 연동 QR이나 가족 초대 QR.
   Future<void> _handlePairingLink(String link) async {
-    if (PairInfo.parse(link) == null && HomeStore.parseInvite(link) == null) return;
+    if (PairInfo.parse(link) == null && HomeStore.parseInvite(link) == null && HomeStore.parsePcPairing(link) == null) return;
     store.setRole(DeviceRole.viewer);
     _startHome();
     // 초대 QR은 내 집이 준비된 뒤에 처리해야 한다 (로그인·집 읽기).
     for (var i = 0; i < 50 && HomeStore.instance.available && !HomeStore.instance.ready; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 200));
     }
-    final err = await handleScannedLink(link);
+    final err = await handleScannedLink(link, context: _messengerKey.currentContext);
     _messengerKey.currentState?.showSnackBar(SnackBar(content: Text(err ?? '연결했어요')));
   }
 

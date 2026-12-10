@@ -38,3 +38,4 @@ TODO.md
 # 윈도우 데스크톱 앱 빌드 산출물·외부 DLL
 desktop_win/lib/
 desktop_win/dist/
+.firebase/

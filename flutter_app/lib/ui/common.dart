@@ -5,6 +5,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import '../home/home_store.dart';
 import '../pairing/pair_info.dart';
 import '../pairing/pairing_store.dart';
+import 'toss_design.dart';
 
 /// 이름·별명 입력 창 (카메라 이름, 카메라 별명, 내 별명). 저장하면 입력값, 취소하면 null.
 Future<String?> showNameDialog(BuildContext context, {required String title, required String initial, String? hint}) {
@@ -91,13 +92,65 @@ class _QrScanScreenState extends State<QrScanScreen> {
 /// 실패하면 사람이 읽을 문구, 성공·취소면 null.
 Future<String?> scanAndAddCamera(BuildContext context, {String title = '카메라 폰의 QR을 찍어주세요'}) async {
   final raw = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => QrScanScreen(title: title)));
-  if (raw == null) return null;
-  return handleScannedLink(raw);
+  if (raw == null || !context.mounted) return null;
+  return handleScannedLink(raw, context: context);
+}
+
+/// PC 화면에 뜬 QR(catcam://pc?...)을 찍고 확인 팝업 후 읽기 전용 뷰어로 연결한다.
+Future<({bool ok, String message})?> scanAndConnectPc(BuildContext context) async {
+  final raw = await Navigator.push<String>(
+    context,
+    MaterialPageRoute(builder: (_) => const QrScanScreen(title: 'PC 화면의 QR을 찍어주세요')),
+  );
+  if (raw == null || !context.mounted) return null;
+  final pc = HomeStore.parsePcPairing(raw);
+  if (pc == null) {
+    return (ok: false, message: 'PC에 띄운 냥캠 연결 QR이 아니에요');
+  }
+  final ok = await confirmPcConnectDialog(context, pc.pcName);
+  if (!ok) return null;
+  final err = await HomeStore.instance.approvePcPairing(
+    sid: pc.sid,
+    sec: pc.sec,
+    pcUid: pc.pcUid,
+    pcName: pc.pcName,
+  );
+  if (err != null) return (ok: false, message: err);
+  return (ok: true, message: "'${pc.pcName}' 바탕화면에 내 고양이를 띄웠어요");
+}
+
+Future<bool> confirmPcConnectDialog(BuildContext context, String pcName) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text("'$pcName'와 연결할까요?"),
+      content: const Text(
+        '허용하면 이 PC 바탕화면에 내 고양이 상태가 뜨고, 집에 연동된 카메라를 함께 볼 수 있어요.\n(읽기 전용으로 연결되며 가족 인원에는 포함되지 않아요.)',
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: TossColors.blue, foregroundColor: TossColors.white),
+          onPressed: () => Navigator.pop(ctx, true),
+          child: const Text('연결 허용'),
+        ),
+      ],
+    ),
+  );
+  return ok == true;
 }
 
 /// 찍은 QR·딥링크 처리 (스캔 화면과 폰 기본 카메라 링크가 같이 쓴다).
-Future<String?> handleScannedLink(String raw) async {
+Future<String?> handleScannedLink(String raw, {BuildContext? context}) async {
   final home = HomeStore.instance;
+  final pc = HomeStore.parsePcPairing(raw);
+  if (pc != null) {
+    if (context == null || !context.mounted) return '앱 설정 → PC 바탕화면 연결하기에서 QR을 찍어 주세요';
+    final ok = await confirmPcConnectDialog(context, pc.pcName);
+    if (!ok) return 'PC 연결을 취소했어요';
+    return await home.approvePcPairing(sid: pc.sid, sec: pc.sec, pcUid: pc.pcUid, pcName: pc.pcName) ??
+        "'${pc.pcName}'에 고양이를 연결했어요";
+  }
   final invite = HomeStore.parseInvite(raw);
   if (invite != null) {
     if (!home.isOwner && home.ready) return '이미 다른 가족이에요. 가족 나가기를 한 뒤 다시 찍어 주세요.';

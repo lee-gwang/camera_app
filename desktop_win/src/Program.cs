@@ -74,10 +74,11 @@ namespace CatCamDesktop
             SetupTray(app);
             _catWin.Show();
 
-            // 아직 폰/집이 연결 안 된 상태면 첫 실행 때 대시보드(QR 연결 안내)도 같이 띄운다.
+            // 아직 폰/집이 연결 안 된 상태면 첫 실행 때 대시보드(QR 화면)도 같이 띄운다.
             if (string.IsNullOrEmpty(_cfg.HomeId))
             {
-                _dashWin.UpdateSnapshot(null, CatStatusHelper.FromPetStatus(_cfg.ManualMode), CatStatusHelper.DisplayTitle(_cfg.ManualMode, CatStatusHelper.FromPetStatus(_cfg.ManualMode)));
+                CatAnimMode initMode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
+                _dashWin.UpdateSnapshot(null, initMode, CatStatusHelper.DisplayTitle(_cfg.ManualMode, initMode));
                 ShowDashboard();
             }
             else
@@ -97,6 +98,17 @@ namespace CatCamDesktop
             {
                 HomeSnapshot snap = await _fb.GetHomeAsync(_cfg.HomeId);
                 if (snap == null) return;
+                if (string.IsNullOrEmpty(snap.HomeId))
+                {
+                    // 폰에서 이 PC 연결을 해제했음 → 로컬 집 정보 정리 및 미리보기 전환
+                    _latestSnap = null;
+                    _cfg.HomeId = "";
+                    ConfigStore.Save(_cfg);
+                    CatAnimMode m = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
+                    _catWin.SetDisplayStatus(m, CatStatusHelper.ShortLabel(m));
+                    _dashWin.OnRemoteDisconnected();
+                    return;
+                }
                 _latestSnap = snap;
                 CatAnimMode mode = CatStatusHelper.FromPetStatus(snap.StatusKey);
                 string title = CatStatusHelper.DisplayTitle(snap.StatusKey, mode);
@@ -129,7 +141,7 @@ namespace CatCamDesktop
             if (target == null)
             {
                 ShowDashboard();
-                MessageBox.Show("먼저 대시보드에서 QR 코드나 초대 링크로 카메라·집을 연결해 주세요!", "냥캠 데스크톱", MessageBoxButton.OK, MessageBoxImage.Information);
+                MessageBox.Show("먼저 대시보드 QR을 폰 냥캠 앱으로 찍어서 연결해 주세요!", "냥캠 데스크톱", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
             _camHost.OpenViewer(target, _cfg.PcName);
