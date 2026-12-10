@@ -1,86 +1,87 @@
-# Flutter 앱(flutter_app/)의 안드로이드 APK를 클라우드에서 빌드한다.
-# 결과물:
-#   1) 릴리스 "android-latest" (prerelease)에 cat_cam.apk 첨부 → 폰 브라우저로 바로 받아서 설치
-#   2) 워크플로 아티팩트 cat_cam-apk (zip)
+# [비활성화됨] 안드로이드는 클라우드 CI 대신 이 PC에서 로컬 빌드 후 adb로 폰에 직접 설치합니다.
+# # Flutter 앱(flutter_app/)의 안드로이드 APK를 클라우드에서 빌드한다.
+# # 결과물:
+# #   1) 릴리스 "android-latest" (prerelease)에 cat_cam.apk 첨부 → 폰 브라우저로 바로 받아서 설치
+# #   2) 워크플로 아티팩트 cat_cam-apk (zip)
+# #
+# # 서명: 시크릿 DEBUG_KEYSTORE_B64 (PC의 ~/.android/debug.keystore를 base64로) 가 있으면 그 키로 서명
+# #       → PC에서 설치했던 앱 위에 그대로 업데이트 설치된다.
+# #       없으면 러너가 만든 디버그 키로 서명 → 기존 앱과 서명이 달라서 처음 한 번은 지우고 설치해야 한다.
+# #
+# # 기본은 PC 로컬 빌드 → adb로 폰에 설치. 이 클라우드 빌드는 푸시로 자동 실행되지 않고, 손으로 실행할 때만 돈다.
+# name: Android APK
 #
-# 서명: 시크릿 DEBUG_KEYSTORE_B64 (PC의 ~/.android/debug.keystore를 base64로) 가 있으면 그 키로 서명
-#       → PC에서 설치했던 앱 위에 그대로 업데이트 설치된다.
-#       없으면 러너가 만든 디버그 키로 서명 → 기존 앱과 서명이 달라서 처음 한 번은 지우고 설치해야 한다.
+# on:
+#   workflow_dispatch:
 #
-# 기본은 PC 로컬 빌드 → adb로 폰에 설치. 이 클라우드 빌드는 푸시로 자동 실행되지 않고, 손으로 실행할 때만 돈다.
-name: Android APK
-
-on:
-  workflow_dispatch:
-
-concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: write
-
-jobs:
-  build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    defaults:
-      run:
-        working-directory: flutter_app
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          flutter-version: 3.50.2
-          cache: true
-
-      - name: Use shared debug keystore
-        env:
-          KS: ${{ secrets.DEBUG_KEYSTORE_B64 }}
-        run: |
-          mkdir -p ~/.android
-          if [ -n "$KS" ]; then
-            echo "$KS" | base64 -d > ~/.android/debug.keystore
-            echo "PC와 같은 디버그 키로 서명"
-          else
-            echo "::warning::DEBUG_KEYSTORE_B64 시크릿 없음 → 러너 디버그 키로 서명 (기존 앱 지우고 설치 필요)"
-          fi
-
-      # Firebase 등 키는 저장소에 없음 → 시크릿 LOCAL_ENV(로컬 local.env 내용)로 만든다
-      - name: Keys from secret
-        env:
-          LOCAL_ENV: ${{ secrets.LOCAL_ENV }}
-        run: printf '%s\n' "$LOCAL_ENV" > ../local.env
-
-      - run: flutter pub get
-
-      # versionCode는 매번 올라가야 위에 덮어 설치된다 → 실행 번호 + 100
-      - name: Build APK
-        run: |
-          # 버전은 pubspec.yaml의 version 그대로 (아이폰과 같은 값)
-          BUILD_NO=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
-          flutter build apk --release --dart-define-from-file=../local.env
-          cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/cat_cam.apk"
-          echo "BUILD_NO=$BUILD_NO" >> "$GITHUB_ENV"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cat_cam-apk
-          path: ${{ runner.temp }}/cat_cam.apk
-
-      - name: Publish to release android-latest
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release delete android-latest --cleanup-tag -y || true
-          gh release create android-latest "$RUNNER_TEMP/cat_cam.apk" \
-            --prerelease --target "${{ github.sha }}" \
-            --title "Android 빌드 #$BUILD_NO (${GITHUB_REF_NAME})" \
-            --notes "커밋 ${{ github.sha }} · 폰에서 cat_cam.apk 눌러서 받고 설치"
+# concurrency:
+#   group: android-${{ github.ref }}
+#   cancel-in-progress: true
+#
+# permissions:
+#   contents: write
+#
+# jobs:
+#   build:
+#     runs-on: ubuntu-latest
+#     timeout-minutes: 40
+#     defaults:
+#       run:
+#         working-directory: flutter_app
+#     steps:
+#       - uses: actions/checkout@v4
+#
+#       - uses: actions/setup-java@v4
+#         with:
+#           distribution: temurin
+#           java-version: "17"
+#
+#       - uses: subosito/flutter-action@v2
+#         with:
+#           channel: stable
+#           flutter-version: 3.50.2
+#           cache: true
+#
+#       - name: Use shared debug keystore
+#         env:
+#           KS: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+#         run: |
+#           mkdir -p ~/.android
+#           if [ -n "$KS" ]; then
+#             echo "$KS" | base64 -d > ~/.android/debug.keystore
+#             echo "PC와 같은 디버그 키로 서명"
+#           else
+#             echo "::warning::DEBUG_KEYSTORE_B64 시크릿 없음 → 러너 디버그 키로 서명 (기존 앱 지우고 설치 필요)"
+#           fi
+#
+#       # Firebase 등 키는 저장소에 없음 → 시크릿 LOCAL_ENV(로컬 local.env 내용)로 만든다
+#       - name: Keys from secret
+#         env:
+#           LOCAL_ENV: ${{ secrets.LOCAL_ENV }}
+#         run: printf '%s\n' "$LOCAL_ENV" > ../local.env
+#
+#       - run: flutter pub get
+#
+#       # versionCode는 매번 올라가야 위에 덮어 설치된다 → 실행 번호 + 100
+#       - name: Build APK
+#         run: |
+#           # 버전은 pubspec.yaml의 version 그대로 (아이폰과 같은 값)
+#           BUILD_NO=$(grep '^version:' pubspec.yaml | sed 's/.*+//')
+#           flutter build apk --release --dart-define-from-file=../local.env
+#           cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/cat_cam.apk"
+#           echo "BUILD_NO=$BUILD_NO" >> "$GITHUB_ENV"
+#
+#       - uses: actions/upload-artifact@v4
+#         with:
+#           name: cat_cam-apk
+#           path: ${{ runner.temp }}/cat_cam.apk
+#
+#       - name: Publish to release android-latest
+#         env:
+#           GH_TOKEN: ${{ github.token }}
+#         run: |
+#           gh release delete android-latest --cleanup-tag -y || true
+#           gh release create android-latest "$RUNNER_TEMP/cat_cam.apk" \
+#             --prerelease --target "${{ github.sha }}" \
+#             --title "Android 빌드 #$BUILD_NO (${GITHUB_REF_NAME})" \
+#             --notes "커밋 ${{ github.sha }} · 폰에서 cat_cam.apk 눌러서 받고 설치"
