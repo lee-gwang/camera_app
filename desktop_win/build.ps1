@@ -75,10 +75,16 @@ $refs = @(
 )
 
 $assetsDir = Join-Path $root 'assets'
+$partsDir = Join-Path $root 'parts'
 $resourceFlags = @()
 if (Test-Path $assetsDir) {
     Get-ChildItem -Path $assetsDir -Filter '*.png' | ForEach-Object {
         $resourceFlags += "/resource:`"$($_.FullName)`",CatCamDesktop.assets.$($_.Name)"
+    }
+}
+if (Test-Path $partsDir) {
+    Get-ChildItem -Path $partsDir -Filter '*.png' | ForEach-Object {
+        $resourceFlags += "/resource:`"$($_.FullName)`",CatCamDesktop.parts.$($_.Name)"
     }
 }
 
