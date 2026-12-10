@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using NotifyIcon = System.Windows.Forms.NotifyIcon;
 using ContextMenuStrip = System.Windows.Forms.ContextMenuStrip;
@@ -69,15 +70,36 @@ namespace CatCamDesktop
                 {
                     LogCrash("AppDomain", ue.ExceptionObject as Exception);
                 };
+                AppDomain.CurrentDomain.ProcessExit += delegate(object s, EventArgs pe)
+                {
+                    LogTrace("ProcessExit");
+                };
                 app.DispatcherUnhandledException += delegate(object s, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs de)
                 {
                     LogCrash("Dispatcher", de.Exception);
                 };
+                app.Exit += delegate(object s, ExitEventArgs ee)
+                {
+                    LogTrace("AppExit code=" + ee.ApplicationExitCode);
+                };
 
+                LogTrace("Main start bg=" + startMinimized);
                 var controller = new CatCamApplication();
                 controller.Start(app, startMinimized);
+                LogTrace("Entering app.Run");
                 app.Run();
+                LogTrace("Left app.Run");
             }
+        }
+
+        private static void LogTrace(string msg)
+        {
+            try
+            {
+                string path = Path.Combine(ConfigStore.DataDir, "trace.log");
+                File.AppendAllText(path, DateTime.Now.ToString("HH:mm:ss.fff") + " [pid=" + System.Diagnostics.Process.GetCurrentProcess().Id + "] " + msg + Environment.NewLine);
+            }
+            catch { }
         }
 
         private static void LogCrash(string tag, Exception ex)
@@ -144,6 +166,7 @@ namespace CatCamDesktop
 
             SetupTray(app);
             _catWin.Show();
+            LogTrace("CatWin shown at " + _catWin.Left + "," + _catWin.Top + " size=" + _catWin.Width + "x" + _catWin.Height);
 
             CatAnimMode initMode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
             _dashWin.UpdateSnapshot(null, initMode, CatStatusHelper.DisplayTitle(_cfg.ManualMode, initMode));
@@ -193,8 +216,9 @@ namespace CatCamDesktop
                 string title = CatStatusHelper.DisplayTitle(snap.StatusKey, mode);
                 _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode));
                 _dashWin.UpdateSnapshot(snap, mode, title);
+                LogTrace("PollHome ok status=" + snap.StatusKey + " cams=" + snap.Cameras.Count + " catSize=" + _catWin.ActualWidth + "x" + _catWin.ActualHeight + " dashVis=" + _dashWin.IsVisible);
             }
-            catch { }
+            catch (Exception ex) { LogTrace("PollHome err=" + ex.Message); }
         }
 
         private void ShowDashboard()
@@ -204,6 +228,9 @@ namespace CatCamDesktop
             _dashWin.Topmost = true;
             _dashWin.Activate();
             _dashWin.Topmost = false;
+            IntPtr ch = new WindowInteropHelper(_catWin).Handle;
+            IntPtr dh = new WindowInteropHelper(_dashWin).Handle;
+            LogTrace("ShowDashboard visible=" + _dashWin.IsVisible + " pos=" + _dashWin.Left + "," + _dashWin.Top + " state=" + _dashWin.WindowState + " catHwnd=" + ch + " dashHwnd=" + dh);
         }
 
         private void OpenPrimaryCamera()
@@ -249,6 +276,7 @@ namespace CatCamDesktop
 
         private void ShutdownAll(Application app)
         {
+            LogTrace("ShutdownAll called");
             try { if (_syncTimer != null) _syncTimer.Stop(); } catch { }
             try { if (_activateWait != null) _activateWait.Unregister(null); } catch { }
             try { if (_activateEvent != null) _activateEvent.Dispose(); } catch { }
