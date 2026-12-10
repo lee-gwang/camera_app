@@ -74,8 +74,16 @@ $refs = @(
     "/r:$libDir\AForge.Video.DirectShow.dll"
 )
 
+$assetsDir = Join-Path $root 'assets'
+$resourceFlags = @()
+if (Test-Path $assetsDir) {
+    Get-ChildItem -Path $assetsDir -Filter '*.png' | ForEach-Object {
+        $resourceFlags += "/resource:`"$($_.FullName)`",CatCamDesktop.assets.$($_.Name)"
+    }
+}
+
 Write-Host "CatCamDesktop.exe 컴파일 중..."
-& $csc /nologo /target:winexe /optimize+ /win32icon:"$icoPath" /out:"$exeOut" $refs $csFiles
+& $csc /nologo /target:winexe /optimize+ /win32icon:"$icoPath" /out:"$exeOut" $refs $resourceFlags $csFiles
 if ($LASTEXITCODE -ne 0) {
     throw "컴파일 실패 (exit=$LASTEXITCODE)"
 }

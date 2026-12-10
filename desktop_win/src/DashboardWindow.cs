@@ -395,10 +395,10 @@ namespace CatCamDesktop
             // ---- 2. 고양이 현재 상태 카드 ----
             var statusCard = MakeCard();
             var statusGrid = new Grid();
-            statusGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(168) });
+            statusGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
             statusGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            _previewCat = new CatVisualCanvas { Width = 154, Height = 98, Mode = CatStatusHelper.FromPetStatus(_cfg.ManualMode) };
+            _previewCat = new CatVisualCanvas { Width = 148, Height = 122, Mode = CatStatusHelper.FromPetStatus(_cfg.ManualMode) };
             var catFrame = new Border
             {
                 Background = new SolidColorBrush(BgTile),
@@ -533,7 +533,7 @@ namespace CatCamDesktop
             _sizeSlider = new Slider
             {
                 Minimum = 0.7,
-                Maximum = 1.6,
+                Maximum = 1.8,
                 Value = _cfg.CatScale,
                 TickFrequency = 0.1,
                 IsSnapToTickEnabled = true,

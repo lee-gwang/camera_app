@@ -18,6 +18,7 @@ namespace CatCamDesktop
         public CatVisualCanvas()
         {
             Mode = CatAnimMode.Play;
+            RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
             CompositionTarget.Rendering += OnRenderFrame;
         }
 
@@ -121,9 +122,9 @@ namespace CatCamDesktop
 
         public void ApplyScale(double scale)
         {
-            double s = Math.Max(0.65, Math.Min(1.75, scale));
-            Width = Math.Round(CatRenderer.OverlayW * 1.10 * s);
-            Height = Math.Round(CatRenderer.OverlayH * 1.10 * s);
+            double s = Math.Max(0.65, Math.Min(1.85, scale));
+            Width = Math.Round(CatRenderer.BaseW * s);
+            Height = Math.Round(CatRenderer.BaseH * s);
         }
 
         public void SetDisplayStatus(CatAnimMode mode, string statusText)
