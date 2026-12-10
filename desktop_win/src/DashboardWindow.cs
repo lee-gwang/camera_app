@@ -68,6 +68,7 @@ namespace CatCamDesktop
         private HomeSnapshot _lastSnap;
 
         public event Action RefreshHomeRequested;
+        public event Action HiddenToTray;
 
         public DashboardWindow(AppConfig cfg, FirebaseHomeClient fb, FloatingCatWindow catWin, LiveCameraHost camHost)
         {
@@ -124,6 +125,7 @@ namespace CatCamDesktop
             StopQrPolling();
             e.Cancel = true;
             Hide();
+            if (HiddenToTray != null) HiddenToTray();
         }
 
         public void OnRemoteDisconnected()
@@ -1030,7 +1032,7 @@ namespace CatCamDesktop
                     if (on)
                     {
                         string exe = Assembly.GetExecutingAssembly().Location;
-                        key.SetValue("CatCamDesktop", "\"" + exe + "\"");
+                        key.SetValue("CatCamDesktop", "\"" + exe + "\" --background");
                     }
                     else
                     {

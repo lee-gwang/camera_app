@@ -142,11 +142,23 @@ namespace CatCamDesktop
             ConfigStore.Save(_cfg);
         }
 
+        public void EnsureOnScreen()
+        {
+            var area = SystemParameters.WorkArea;
+            if (Left < area.Left) Left = area.Left + 16;
+            if (Top < area.Top) Top = area.Top + 16;
+            if (Left > area.Right - Width) Left = area.Right - Width - 16;
+            if (Top > area.Bottom - Height) Top = area.Bottom - Height - 16;
+            _cfg.PosX = Left;
+            _cfg.PosY = Top;
+            ConfigStore.Save(_cfg);
+        }
+
         private void RestorePosition()
         {
             var area = SystemParameters.WorkArea;
-            if (_cfg.PosX >= area.Left - 80 && _cfg.PosX <= area.Right - 40 &&
-                _cfg.PosY >= area.Top - 80 && _cfg.PosY <= area.Bottom - 40)
+            if (_cfg.PosX >= area.Left && _cfg.PosX <= area.Right - Width &&
+                _cfg.PosY >= area.Top && _cfg.PosY <= area.Bottom - Height)
             {
                 Left = _cfg.PosX;
                 Top = _cfg.PosY;

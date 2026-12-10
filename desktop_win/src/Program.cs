@@ -9,11 +9,15 @@ using System.Windows;
 using System.Windows.Threading;
 using NotifyIcon = System.Windows.Forms.NotifyIcon;
 using ContextMenuStrip = System.Windows.Forms.ContextMenuStrip;
+using ToolTipIcon = System.Windows.Forms.ToolTipIcon;
 
 namespace CatCamDesktop
 {
     public class CatCamApplication
     {
+        private const string MutexName = "CatCamDesktopSingleInstanceMutex";
+        private const string ActivateEventName = "CatCamDesktopActivateEvent";
+
         private AppConfig _cfg;
         private FirebaseHomeClient _fb;
         private FloatingCatWindow _catWin;
@@ -22,20 +26,39 @@ namespace CatCamDesktop
         private NotifyIcon _tray;
         private DispatcherTimer _syncTimer;
         private HomeSnapshot _latestSnap;
+        private EventWaitHandle _activateEvent;
+        private RegisteredWaitHandle _activateWait;
+        private bool _closingHintShown;
 
         [STAThread]
         public static void Main(string[] args)
         {
+            bool startMinimized = false;
+            if (args != null)
+            {
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (string.Equals(args[i], "--background", StringComparison.OrdinalIgnoreCase))
+                    {
+                        startMinimized = true;
+                    }
+                }
+            }
+
             bool createdNew;
-            using (var mutex = new Mutex(true, "CatCamDesktopSingleInstanceMutex", out createdNew))
+            using (var mutex = new Mutex(true, MutexName, out createdNew))
             {
                 if (!createdNew)
                 {
-                    MessageBox.Show(
-                        "냥캠 데스크톱이 이미 실행 중이에요!\n바탕화면의 고양이 또는 오른쪽 아래 트레이 아이콘을 확인해 주세요.",
-                        "냥캠 데스크톱",
-                        MessageBoxButton.OK,
-                        MessageBoxImage.Information);
+                    // 이미 실행 중이면 에러 팝업 대신 실행 중인 창을 앞으로 깨운다.
+                    try
+                    {
+                        using (EventWaitHandle ev = EventWaitHandle.OpenExisting(ActivateEventName))
+                        {
+                            ev.Set();
+                        }
+                    }
+                    catch { }
                     return;
                 }
 
@@ -52,7 +75,7 @@ namespace CatCamDesktop
                 };
 
                 var controller = new CatCamApplication();
-                controller.Start(app);
+                controller.Start(app, startMinimized);
                 app.Run();
             }
         }
@@ -67,7 +90,7 @@ namespace CatCamDesktop
             catch { }
         }
 
-        private void Start(Application app)
+        private void Start(Application app, bool startMinimized)
         {
             string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppDomain.CurrentDomain.BaseDirectory;
             EnvConfig.Load(exeDir);
@@ -89,25 +112,63 @@ namespace CatCamDesktop
             };
             _catWin.ExitRequested += delegate { ShutdownAll(app); };
             _dashWin.RefreshHomeRequested += delegate { Task unused = PollHomeOnceAsync(); };
+            _dashWin.HiddenToTray += delegate
+            {
+                if (!_closingHintShown && _tray != null)
+                {
+                    _closingHintShown = true;
+                    _tray.ShowBalloonTip(2500, "냥캠 데스크톱", "고양이는 바탕화면에 계속 떠 있어요. 아이콘을 다시 누르면 창이 열립니다.", ToolTipIcon.Info);
+                }
+            };
+
+            // 다른 프로세스가 실행되면 이 이벤트를 신호해 기존 창을 앞으로 띄운다.
+            _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+            _activateWait = ThreadPool.RegisterWaitForSingleObject(
+                _activateEvent,
+                delegate(object state, bool timedOut)
+                {
+                    if (timedOut) return;
+                    try
+                    {
+                        app.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            EnsureCatVisible();
+                            ShowDashboard();
+                        }));
+                    }
+                    catch { }
+                },
+                null,
+                -1,
+                false);
 
             SetupTray(app);
             _catWin.Show();
 
-            // 아직 폰/집이 연결 안 된 상태면 첫 실행 때 대시보드(QR 화면)도 같이 띄운다.
-            if (string.IsNullOrEmpty(_cfg.HomeId))
-            {
-                CatAnimMode initMode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
-                _dashWin.UpdateSnapshot(null, initMode, CatStatusHelper.DisplayTitle(_cfg.ManualMode, initMode));
-                ShowDashboard();
-            }
-            else
+            CatAnimMode initMode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
+            _dashWin.UpdateSnapshot(null, initMode, CatStatusHelper.DisplayTitle(_cfg.ManualMode, initMode));
+
+            if (!string.IsNullOrEmpty(_cfg.HomeId))
             {
                 Task unused = PollHomeOnceAsync();
+            }
+
+            // 자동 실행(--background)이 아니라 사용자가 직접 켰으면 대시보드 창도 바로 보여준다.
+            if (!startMinimized || string.IsNullOrEmpty(_cfg.HomeId))
+            {
+                ShowDashboard();
             }
 
             _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
             _syncTimer.Tick += delegate { Task unused = PollHomeOnceAsync(); };
             _syncTimer.Start();
+        }
+
+        private void EnsureCatVisible()
+        {
+            if (!_catWin.IsVisible) _catWin.Show();
+            _catWin.EnsureOnScreen();
+            _catWin.Topmost = _cfg.Topmost;
         }
 
         private async Task PollHomeOnceAsync()
@@ -119,7 +180,6 @@ namespace CatCamDesktop
                 if (snap == null) return;
                 if (string.IsNullOrEmpty(snap.HomeId))
                 {
-                    // 폰에서 이 PC 연결을 해제했음 → 로컬 집 정보 정리 및 미리보기 전환
                     _latestSnap = null;
                     _cfg.HomeId = "";
                     ConfigStore.Save(_cfg);
@@ -141,7 +201,9 @@ namespace CatCamDesktop
         {
             if (!_dashWin.IsVisible) _dashWin.Show();
             if (_dashWin.WindowState == WindowState.Minimized) _dashWin.WindowState = WindowState.Normal;
+            _dashWin.Topmost = true;
             _dashWin.Activate();
+            _dashWin.Topmost = false;
         }
 
         private void OpenPrimaryCamera()
@@ -169,11 +231,11 @@ namespace CatCamDesktop
         private void SetupTray(Application app)
         {
             var menu = new ContextMenuStrip();
-            menu.Items.Add("냥캠 대시보드 / QR 연결", null, delegate { ShowDashboard(); });
+            menu.Items.Add("냥캠 창 열기", null, delegate { EnsureCatVisible(); ShowDashboard(); });
             menu.Items.Add("실시간 카메라 보기", null, delegate { OpenPrimaryCamera(); });
             menu.Items.Add("-");
             menu.Items.Add("고양이 위치 초기화", null, delegate { _catWin.ResetPosition(); });
-            menu.Items.Add("끝내기", null, delegate { ShutdownAll(app); });
+            menu.Items.Add("완전히 끝내기", null, delegate { ShutdownAll(app); });
 
             _tray = new NotifyIcon
             {
@@ -182,12 +244,14 @@ namespace CatCamDesktop
                 ContextMenuStrip = menu,
                 Visible = true
             };
-            _tray.DoubleClick += delegate { ShowDashboard(); };
+            _tray.DoubleClick += delegate { EnsureCatVisible(); ShowDashboard(); };
         }
 
         private void ShutdownAll(Application app)
         {
             try { if (_syncTimer != null) _syncTimer.Stop(); } catch { }
+            try { if (_activateWait != null) _activateWait.Unregister(null); } catch { }
+            try { if (_activateEvent != null) _activateEvent.Dispose(); } catch { }
             try { if (_tray != null) { _tray.Visible = false; _tray.Dispose(); } } catch { }
             try { if (_camHost != null) _camHost.Dispose(); } catch { }
             try { if (_catWin != null) _catWin.Close(); } catch { }
