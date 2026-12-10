@@ -31,6 +31,8 @@ final class CatLiveActivityDemo {
     private var timer: Timer?
     private var frame = 0
     private var napping = false
+    private var animMode = "play"
+    private var skin = "nanobanana"
     private var since = Date()
     /// 기록 탭의 지금 상태 (Flutter → NativeBridge.setPetStatus).
     private var pet: (text: String, since: Date, by: String)?
@@ -48,7 +50,7 @@ final class CatLiveActivityDemo {
             return "설정 → 냥캠 → 실시간 현황(Live Activity)을 켜주세요"
         }
         for a in Activity<CatActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
-        frame = 0; napping = false; since = Date()
+        frame = 0; since = Date()
         do {
             _ = try Activity.request(
                 attributes: CatActivityAttributes(catName: "치즈", cameraName: "거실"),
@@ -64,13 +66,31 @@ final class CatLiveActivityDemo {
     /// 놀기 ↔ 낮잠 전환.
     func toggleNap() {
         napping.toggle()
+        animMode = napping ? "sleep" : "play"
         since = Date()
         push()
     }
 
     func setMode(_ mode: String) {
-        napping = (mode == "sleep")
+        let norm: String
+        switch mode {
+        case "walk", "산책", "산책 중": norm = "walk"
+        case "hospital", "병원", "병원에 있어요": norm = "hospital"
+        case "sleep", "잠", "자는 중", "자리 비움": norm = "sleep"
+        default: norm = "play"
+        }
+        animMode = norm
+        napping = (norm == "sleep")
         since = Date()
+        FloatingCat.shared.setMode(norm)
+        if running { push() }
+    }
+
+    func setSkin(_ raw: String) {
+        let norm = (raw == "classic") ? "classic" : "nanobanana"
+        guard skin != norm else { return }
+        skin = norm
+        FloatingCat.shared.setSkin(norm)
         if running { push() }
     }
 
@@ -89,8 +109,19 @@ final class CatLiveActivityDemo {
     }
 
     private var currentState: CatActivityAttributes.ContentState {
-        var s: CatActivityAttributes.ContentState = napping ? .nap(since: since) : .play(pose: 0, since: since)
+        var s: CatActivityAttributes.ContentState = napping ? .nap(since: since) : .play(pose: frame % 3, since: since)
         s.frame = frame
+        s.animMode = animMode
+        s.skin = skin
+        if !napping {
+            if animMode == "walk" {
+                s.message = "치즈가 산책 중이에요"
+                s.detail = "하네스 산책"
+            } else if animMode == "hospital" {
+                s.message = "치즈가 병원 진료를 받고 있어요"
+                s.detail = "넥카라 회복 중"
+            }
+        }
         if let pet {
             let f = DateFormatter()
             f.dateFormat = "HH:mm"

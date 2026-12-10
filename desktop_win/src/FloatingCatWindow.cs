@@ -13,11 +13,13 @@ namespace CatCamDesktop
         private readonly Stopwatch _sw = Stopwatch.StartNew();
 
         public CatAnimMode Mode { get; set; }
+        public CatSkin Skin { get; set; }
         public bool IsHovered { get; set; }
 
         public CatVisualCanvas()
         {
             Mode = CatAnimMode.Play;
+            Skin = CatSkin.NanoBanana;
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
             CompositionTarget.Rendering += OnRenderFrame;
         }
@@ -30,7 +32,7 @@ namespace CatCamDesktop
         protected override void OnRender(DrawingContext dc)
         {
             base.OnRender(dc);
-            _renderer.Draw(dc, ActualWidth, ActualHeight, Mode, _sw.Elapsed.TotalSeconds, IsHovered);
+            _renderer.Draw(dc, ActualWidth, ActualHeight, Mode, Skin, _sw.Elapsed.TotalSeconds, IsHovered);
         }
 
         public void DisposeTimer()
@@ -57,6 +59,7 @@ namespace CatCamDesktop
         public event Action OpenDashboardRequested;
         public event Action OpenCameraRequested;
         public event Action<CatAnimMode> ManualModeSelected;
+        public event Action<CatSkin> SkinSelected;
         public event Action ExitRequested;
 
         public FloatingCatWindow(AppConfig cfg)
@@ -77,6 +80,7 @@ namespace CatCamDesktop
             var root = new Grid();
             _canvas = new CatVisualCanvas();
             _canvas.Mode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
+            _canvas.Skin = CatSkinHelper.Parse(_cfg.CatSkin);
             root.Children.Add(_canvas);
 
             // 마우스 올릴 때만 살짝 보이는 상태 말풍선 (평소엔 완전 투명 고양이만 보임)
@@ -131,6 +135,11 @@ namespace CatCamDesktop
         {
             _canvas.Mode = mode;
             _pillText.Text = string.IsNullOrEmpty(statusText) ? CatStatusHelper.ShortLabel(mode) : statusText;
+        }
+
+        public void SetSkin(CatSkin skin)
+        {
+            _canvas.Skin = skin;
         }
 
         public void ResetPosition()
@@ -224,6 +233,11 @@ namespace CatCamDesktop
             modeMenu.Items.Add(MakeItem("병원 (넥카라·반창고)", delegate { PickMode(CatAnimMode.Hospital); }));
             menu.Items.Add(modeMenu);
 
+            var skinMenu = new MenuItem { Header = "고양이 스킨 바꾸기" };
+            skinMenu.Items.Add(MakeItem("오리지널 고양이 (코드 벡터)", delegate { PickSkin(CatSkin.Classic); }));
+            skinMenu.Items.Add(MakeItem("나노바나나 리깅 (파츠 에디션)", delegate { PickSkin(CatSkin.NanoBanana); }));
+            menu.Items.Add(skinMenu);
+
             var topItem = new MenuItem { Header = "항상 다른 창 위에 띄우기", IsCheckable = true, IsChecked = _cfg.Topmost };
             topItem.Click += delegate
             {
@@ -243,6 +257,11 @@ namespace CatCamDesktop
         private void PickMode(CatAnimMode mode)
         {
             if (ManualModeSelected != null) ManualModeSelected(mode);
+        }
+
+        private void PickSkin(CatSkin skin)
+        {
+            if (SkinSelected != null) SkinSelected(skin);
         }
 
         private static MenuItem MakeItem(string header, Action click)

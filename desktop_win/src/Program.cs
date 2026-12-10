@@ -192,7 +192,17 @@ namespace CatCamDesktop
                 ConfigStore.Save(_cfg);
                 _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode));
                 _dashWin.UpdateSnapshot(_latestSnap, mode, CatStatusHelper.DisplayTitle(_cfg.ManualMode, mode));
+                _dashWin.SyncPreviewMode(mode);
             };
+            Action<CatSkin> applySkin = delegate(CatSkin skin)
+            {
+                _cfg.CatSkin = CatSkinHelper.Key(skin);
+                ConfigStore.Save(_cfg);
+                _catWin.SetSkin(skin);
+                _dashWin.ApplySkinUi(skin);
+            };
+            _catWin.SkinSelected += applySkin;
+            _dashWin.SkinSelected += applySkin;
             _catWin.ExitRequested += delegate { ShutdownAll(app); };
             _dashWin.RefreshHomeRequested += delegate { Task unused = PollHomeOnceAsync(); };
             _dashWin.HiddenToTray += delegate

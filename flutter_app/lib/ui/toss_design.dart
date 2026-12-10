@@ -711,6 +711,7 @@ class TossBottomNavBar extends StatelessWidget {
     const items = [
       (_NavGlyph.home, '홈'),
       (_NavGlyph.record, '기록'),
+      (_NavGlyph.skin, '스킨'),
       (_NavGlyph.medal, '달성'),
       (_NavGlyph.settings, '설정'),
     ];
@@ -777,7 +778,7 @@ class TossBottomNavBar extends StatelessWidget {
   }
 }
 
-enum _NavGlyph { home, record, medal, settings }
+enum _NavGlyph { home, record, skin, medal, settings }
 
 class _NavIconPainter extends CustomPainter {
   const _NavIconPainter(this.glyph, {required this.selected});
@@ -847,6 +848,27 @@ class _NavIconPainter extends CustomPainter {
               ..lineTo(16.2, 15.2),
             idleStroke,
           );
+        }
+      case _NavGlyph.skin:
+        // 고양이 귀 실루엣 아이콘
+        final cat = Path()
+          ..moveTo(5.6, 11.2)
+          ..lineTo(6.8, 5.2)
+          ..lineTo(10.6, 8.2)
+          ..lineTo(15.4, 8.2)
+          ..lineTo(19.2, 5.2)
+          ..lineTo(20.4, 11.2)
+          ..cubicTo(20.6, 17.8, 17.2, 21.2, 13.0, 21.2)
+          ..cubicTo(8.8, 21.2, 5.4, 17.8, 5.6, 11.2)
+          ..close();
+        if (selected) {
+          c.drawPath(cat, Paint()..color = activeColor);
+          c.drawCircle(const Offset(10.3, 13.5), 1.2, Paint()..color = Colors.white);
+          c.drawCircle(const Offset(15.7, 13.5), 1.2, Paint()..color = Colors.white);
+        } else {
+          c.drawPath(cat, idleStroke);
+          c.drawCircle(const Offset(10.3, 13.5), 1.0, Paint()..color = TossColors.ink300);
+          c.drawCircle(const Offset(15.7, 13.5), 1.0, Paint()..color = TossColors.ink300);
         }
       case _NavGlyph.medal:
         if (selected) {

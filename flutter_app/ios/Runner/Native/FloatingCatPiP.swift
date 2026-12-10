@@ -13,7 +13,11 @@ final class FloatingCat: NSObject {
     private(set) var active = false
     let displayLayer = AVSampleBufferDisplayLayer()
     private var pip: AVPictureInPictureController?
+    private var classicFrames: [CVPixelBuffer] = []
+    private var nanoCache: [String: [CVPixelBuffer]] = [:]
     private var frames: [CVPixelBuffer] = []
+    private var animMode = "play"
+    private var skin = "nanobanana"
     private var index = 0
     private var timer: Timer?
     private let keepAlive = SilentKeepAlive()
@@ -22,7 +26,50 @@ final class FloatingCat: NSObject {
     private override init() {
         super.init()
         displayLayer.videoGravity = .resizeAspect
-        frames = (0..<48).compactMap { UIImage(named: "pip\($0)").flatMap(Self.pixelBuffer) }
+        classicFrames = (0..<48).compactMap { UIImage(named: "pip\($0)").flatMap(Self.pixelBuffer) }
+        rebuildFrames()
+    }
+
+    func setMode(_ mode: String) {
+        let norm: String
+        switch mode {
+        case "walk", "산책", "산책 중": norm = "walk"
+        case "hospital", "병원", "병원에 있어요": norm = "hospital"
+        case "sleep", "잠", "자는 중", "자리 비움": norm = "sleep"
+        default: norm = "play"
+        }
+        guard animMode != norm else { return }
+        animMode = norm
+        rebuildFrames()
+    }
+
+    func setSkin(_ raw: String) {
+        let norm = (raw == "classic") ? "classic" : "nanobanana"
+        guard skin != norm else { return }
+        skin = norm
+        rebuildFrames()
+    }
+
+    private func rebuildFrames() {
+        if skin == "nanobanana" {
+            let key = "\(skin)_\(animMode)"
+            if let cached = nanoCache[key], !cached.isEmpty {
+                frames = cached
+            } else {
+                let built = Self.buildNanoFrames(mode: animMode)
+                if !built.isEmpty {
+                    nanoCache[key] = built
+                    frames = built
+                } else {
+                    frames = classicFrames
+                }
+            }
+        } else {
+            frames = classicFrames
+        }
+        if !frames.isEmpty {
+            index = index % frames.count
+        }
     }
 
     var supported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
@@ -95,6 +142,134 @@ final class FloatingCat: NSObject {
         ) else { return nil }
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
         return pb
+    }
+
+    private static let nanoParts: [String: CGImage] = {
+        let names = ["head", "head_sleep", "torso", "tail", "leg_front", "leg_hind", "wand", "ball", "butterfly", "medkit", "heart"]
+        var dict: [String: CGImage] = [:]
+        for n in names {
+            let key = FlutterDartProject.lookupKey(forAsset: "assets/cat_parts/\(n).png")
+            if let path = Bundle.main.path(forResource: key, ofType: nil),
+               let img = UIImage(contentsOfFile: path)?.cgImage {
+                dict[n] = img
+            }
+        }
+        return dict
+    }()
+
+    private static func buildNanoFrames(mode: String) -> [CVPixelBuffer] {
+        guard nanoParts["torso"] != nil else { return [] }
+        let w = 240
+        let h = 190
+        let count = 24
+        var out: [CVPixelBuffer] = []
+        let cs = CGColorSpaceCreateDeviceRGB()
+        for i in 0..<count {
+            var pb: CVPixelBuffer?
+            let attrs: [CFString: Any] = [
+                kCVPixelBufferCGImageCompatibilityKey: true,
+                kCVPixelBufferCGBitmapContextCompatibilityKey: true,
+                kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+            ]
+            guard CVPixelBufferCreate(kCFAllocatorDefault, w, h, kCVPixelFormatType_32BGRA, attrs as CFDictionary, &pb) == kCVReturnSuccess,
+                  let buf = pb else { continue }
+            CVPixelBufferLockBaseAddress(buf, [])
+            if let ctx = CGContext(
+                data: CVPixelBufferGetBaseAddress(buf),
+                width: w,
+                height: h,
+                bitsPerComponent: 8,
+                bytesPerRow: CVPixelBufferGetBytesPerRow(buf),
+                space: cs,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            ) {
+                // UIKit y-down 좌표계로 변환
+                ctx.translateBy(x: 0, y: CGFloat(h))
+                ctx.scaleBy(x: 1, y: -1)
+                ctx.setFillColor(red: 0.96, green: 0.97, blue: 0.98, alpha: 1)
+                ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+                drawNanoFrame(ctx: ctx, mode: mode, t: Double(i) * 0.1)
+            }
+            CVPixelBufferUnlockBaseAddress(buf, [])
+            out.append(buf)
+        }
+        return out
+    }
+
+    private static func drawPartCG(_ ctx: CGContext, _ name: String, wx: CGFloat, wy: CGFloat, dw: CGFloat, dh: CGFloat, px: CGFloat, py: CGFloat, rotDeg: Double, darken: Bool = false) {
+        guard let img = nanoParts[name] else { return }
+        let apx = dw * px
+        let apy = dh * py
+        ctx.saveGState()
+        ctx.translateBy(x: wx, y: wy)
+        if abs(rotDeg) > 0.001 {
+            ctx.rotate(by: CGFloat(rotDeg * .pi / 180.0))
+        }
+        if darken { ctx.setAlpha(0.84) }
+        // y-down 안에서 이미지가 뒤집히지 않도록 로컬 y 뒤집기
+        ctx.saveGState()
+        ctx.translateBy(x: -apx, y: dh - apy)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: dw, height: dh))
+        ctx.restore()
+        ctx.restore()
+    }
+
+    private static func drawTorsoCG(_ ctx: CGContext, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
+        guard let img = nanoParts["torso"] else { return }
+        ctx.saveGState()
+        ctx.translateBy(x: x, y: y + h)
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.restore()
+    }
+
+    private static func drawNanoFrame(ctx: CGContext, mode: String, t: Double) {
+        switch mode {
+        case "sleep":
+            let breath = (sin(t * 2.0) + 1.0) * 0.5
+            ctx.setFillColor(red: 0.808, green: 0.886, blue: 0.980, alpha: 1)
+            ctx.fillEllipse(in: CGRect(x: 42, y: 124, width: 168, height: 48))
+            drawPartCG(ctx, "tail", wx: 178, wy: 138, dw: 38, dh: 50, px: 0.18, py: 0.88, rotDeg: 72 + sin(t * 1.4) * 4.5)
+            drawTorsoCG(ctx, x: 85, y: 100, w: 114, h: 60)
+            drawPartCG(ctx, "leg_front", wx: 128, wy: 146, dw: 16, dh: 36, px: 0.50, py: 0.18, rotDeg: 84, darken: true)
+            drawPartCG(ctx, "leg_front", wx: 142, wy: 148, dw: 16, dh: 36, px: 0.50, py: 0.18, rotDeg: 86)
+            drawPartCG(ctx, "head_sleep", wx: 108, wy: CGFloat(123 - breath * 1.6), dw: 100, dh: 81, px: 0.52, py: 0.86, rotDeg: -3 + breath * 2.2)
+        case "walk":
+            let phase = t * 7.2
+            let swing = sin(phase) * 24.0
+            let bob = CGFloat(-abs(sin(phase)) * 4.5)
+            drawPartCG(ctx, "leg_front", wx: 104, wy: 127 + bob, dw: 17, dh: 42, px: 0.50, py: 0.18, rotDeg: swing, darken: true)
+            drawPartCG(ctx, "leg_hind", wx: 158, wy: 125 + bob, dw: 24, dh: 43, px: 0.50, py: 0.22, rotDeg: -swing, darken: true)
+            drawPartCG(ctx, "tail", wx: 184, wy: 114 + bob, dw: 38, dh: 50, px: 0.18, py: 0.88, rotDeg: -6 + sin(phase * 0.8) * 12)
+            drawTorsoCG(ctx, x: 85, y: 92 + bob, w: 114, h: 60)
+            drawPartCG(ctx, "leg_front", wx: 124, wy: 127 + bob, dw: 18, dh: 44, px: 0.50, py: 0.18, rotDeg: -swing)
+            drawPartCG(ctx, "leg_hind", wx: 174, wy: 126 + bob, dw: 25, dh: 44, px: 0.50, py: 0.22, rotDeg: swing)
+            drawPartCG(ctx, "head", wx: 109, wy: 103 + bob * 0.85, dw: 100, dh: 81, px: 0.52, py: 0.86, rotDeg: sin(phase) * 3.5)
+            drawPartCG(ctx, "butterfly", wx: CGFloat(44 + sin(t * 2.8) * 6), wy: CGFloat(44 + cos(t * 3.6) * 7), dw: 36, dh: 36, px: 0.5, py: 0.5, rotDeg: 0)
+        case "hospital":
+            let headRot = sin(t * 1.9) * 3.8
+            drawPartCG(ctx, "medkit", wx: 48, wy: 144, dw: 44, dh: 52, px: 0.5, py: 0.5, rotDeg: 0)
+            drawPartCG(ctx, "leg_front", wx: 110, wy: 128, dw: 17, dh: 41, px: 0.50, py: 0.18, rotDeg: 4, darken: true)
+            drawPartCG(ctx, "tail", wx: 184, wy: 124, dw: 38, dh: 50, px: 0.18, py: 0.88, rotDeg: -8 + sin(t * 2.2) * 5)
+            drawTorsoCG(ctx, x: 87, y: 98, w: 112, h: 59)
+            drawPartCG(ctx, "leg_hind", wx: 174, wy: 128, dw: 25, dh: 44, px: 0.50, py: 0.22, rotDeg: -6)
+            drawPartCG(ctx, "leg_front", wx: 125, wy: 127, dw: 18, dh: 44, px: 0.50, py: 0.18, rotDeg: -4)
+            drawPartCG(ctx, "head", wx: 112, wy: 109, dw: 100, dh: 81, px: 0.52, py: 0.86, rotDeg: headRot)
+            drawPartCG(ctx, "heart", wx: 186, wy: CGFloat(42 + sin(t * 2.4) * 3.5), dw: 24, dh: 22, px: 0.5, py: 0.5, rotDeg: 0)
+        default:
+            let armRaise = max(0.0, sin(t * 5.0))
+            let bob = CGFloat(-abs(sin(t * 2.5)) * 2.2)
+            let ballSlide = CGFloat(sin(t * 2.5) * 8.0)
+            drawPartCG(ctx, "wand", wx: 20, wy: 82, dw: 64, dh: 68, px: 0.14, py: 0.88, rotDeg: -6 + sin(t * 2.8) * 10)
+            drawPartCG(ctx, "leg_front", wx: 108, wy: 127 + bob, dw: 17, dh: 41, px: 0.50, py: 0.18, rotDeg: 6, darken: true)
+            drawPartCG(ctx, "tail", wx: 184, wy: 122 + bob, dw: 40, dh: 52, px: 0.18, py: 0.88, rotDeg: sin(t * 4.4) * 14)
+            drawTorsoCG(ctx, x: 85, y: 96 + bob, w: 114, h: 60)
+            drawPartCG(ctx, "leg_hind", wx: 174, wy: 127 + bob, dw: 25, dh: 44, px: 0.50, py: 0.22, rotDeg: -6)
+            drawPartCG(ctx, "leg_front", wx: 123, wy: 126 + bob, dw: 18, dh: 44, px: 0.50, py: 0.18, rotDeg: armRaise * 50)
+            drawPartCG(ctx, "head", wx: 110, wy: 108 + bob, dw: 100, dh: 81, px: 0.52, py: 0.86, rotDeg: sin(t * 2.5) * 4 - armRaise * 3.5)
+            drawPartCG(ctx, "ball", wx: 62 + ballSlide, wy: 155, dw: 42, dh: 30, px: 0.42, py: 0.50, rotDeg: sin(t * 2.5) * -35)
+        }
     }
 
     private static func sampleBuffer(_ pb: CVPixelBuffer) -> CMSampleBuffer? {

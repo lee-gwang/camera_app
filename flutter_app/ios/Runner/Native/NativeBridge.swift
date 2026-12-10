@@ -34,6 +34,9 @@ enum NativeBridge {
         case "setAnimMode":
             CatLiveActivityDemo.shared.setMode(call.arguments as? String ?? "play")
             result(nil)
+        case "setCatSkin":
+            CatLiveActivityDemo.shared.setSkin(call.arguments as? String ?? "nanobanana")
+            result(nil)
         case "liveActivityRunning":
             result(CatLiveActivityDemo.shared.running)
         case "startLiveActivity":

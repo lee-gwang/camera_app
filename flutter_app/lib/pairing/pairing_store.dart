@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 
@@ -6,6 +7,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../native/native_bridge.dart';
 import 'pair_info.dart';
 
 /// 역할·연동 정보 저장소. 화면들이 같이 구독한다 (docs/PROTOCOL.md 4-1).
@@ -38,6 +40,9 @@ class PairingStore extends ChangeNotifier {
   static const _kViewerName = 'viewer_name';
   static const _kAiEnabled = 'ai_enabled';
   static const _kBehaviorNotifEnabled = 'behavior_notif_enabled';
+  static const _kCatSkin = 'cat_skin';
+
+  static String normalizeSkin(String? raw) => raw == 'classic' ? 'classic' : 'nanobanana';
 
   late SharedPreferences _p;
 
@@ -49,6 +54,7 @@ class PairingStore extends ChangeNotifier {
   List<ViewerMember> members = const [];
   bool aiEnabled = true;
   bool behaviorNotifEnabled = false;
+  String catSkin = 'nanobanana';
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
@@ -64,6 +70,16 @@ class PairingStore extends ChangeNotifier {
     members = _parseMembers(_p.getString(_kMembers));
     aiEnabled = _p.getBool(_kAiEnabled) ?? true;
     behaviorNotifEnabled = _p.getBool(_kBehaviorNotifEnabled) ?? false;
+    catSkin = normalizeSkin(_p.getString(_kCatSkin));
+    notifyListeners();
+  }
+
+  void setCatSkin(String skin) {
+    final norm = normalizeSkin(skin);
+    if (catSkin == norm) return;
+    catSkin = norm;
+    _p.setString(_kCatSkin, norm);
+    unawaited(NativeBridge.setCatSkin(norm));
     notifyListeners();
   }
 

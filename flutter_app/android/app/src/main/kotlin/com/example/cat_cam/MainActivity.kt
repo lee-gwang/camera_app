@@ -31,6 +31,7 @@ class MainActivity : FlutterActivity() {
         migrateNativePrefs(this)
         super.onCreate(savedInstanceState)
         CatStatusStore.load(this)
+        CatSceneRenderer.ensurePartsLoaded(this)
         CatLiveUpdateNotifier.ensureChannel(this)
     }
 
@@ -60,9 +61,16 @@ class MainActivity : FlutterActivity() {
                 "status" -> result.success(statusMap(context))
                 "reportDetection" -> lifecycleScope.launch {
                     val detected = call.arguments as? Boolean ?: false
+                    CatSceneRenderer.ensurePartsLoaded(context)
                     val cur = CatStatusStore.load(context)
                     val snap = if (detected) {
-                        CatSceneRenderer.renderCatFrame(0L, 96, cur.cameraName, CatSceneRenderer.modeOf(cur.animMode))
+                        CatSceneRenderer.renderCatFrame(
+                            0L,
+                            96,
+                            cur.cameraName,
+                            CatSceneRenderer.modeOf(cur.animMode),
+                            skin = cur.catSkin,
+                        )
                     } else null
                     CatStatusStore.reportDetection(
                         context, detected = detected, snapshot = snap,
@@ -82,6 +90,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "setAnimMode" -> lifecycleScope.launch {
                     CatStatusStore.setAnimMode(context, call.arguments as? String ?: "play")
+                    result.success(null)
+                }
+                "setCatSkin" -> lifecycleScope.launch {
+                    CatStatusStore.setCatSkin(context, call.arguments as? String ?: "nanobanana")
                     result.success(null)
                 }
                 "setLiveUpdateEnabled" -> lifecycleScope.launch {
@@ -152,6 +164,7 @@ class MainActivity : FlutterActivity() {
             "snapshotPath" to if (file.exists()) file.absolutePath else null,
             "snapshotVersion" to s.snapshotVersion,
             "animMode" to s.animMode,
+            "catSkin" to s.catSkin,
         )
     }
 

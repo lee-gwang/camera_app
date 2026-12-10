@@ -67,11 +67,13 @@ class CatLiveTickerService : Service() {
                         return@launch
                     }
                     val elapsed = SystemClock.elapsedRealtime() - startedAt
+                    CatSceneRenderer.ensurePartsLoaded(applicationContext)
                     val frame = CatSceneRenderer.renderCatFrame(
                         elapsedMs = elapsed,
                         confidence = current.confidence,
                         cameraLabel = current.cameraName,
                         mode = CatSceneRenderer.modeOf(current.animMode),
+                        skin = current.catSkin,
                     )
                     CatStatusStore.snapshotFile(applicationContext).outputStream().use {
                         frame.compress(Bitmap.CompressFormat.JPEG, 85, it)

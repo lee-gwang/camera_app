@@ -19,6 +19,7 @@ namespace CatCamDesktop
         public const double BaseH = 190.0;
 
         private static readonly Dictionary<string, BitmapSource> Parts = new Dictionary<string, BitmapSource>();
+        private static readonly ClassicCatRenderer ClassicRenderer = new ClassicCatRenderer();
         private static bool _loaded;
 
         private static readonly Color OutlineColor = Color.FromRgb(0x6D, 0x86, 0xA4);
@@ -102,7 +103,18 @@ namespace CatCamDesktop
 
         public void Draw(DrawingContext dc, double width, double height, CatAnimMode mode, double tSec, bool hovered)
         {
+            Draw(dc, width, height, mode, CatSkin.NanoBanana, tSec, hovered);
+        }
+
+        public void Draw(DrawingContext dc, double width, double height, CatAnimMode mode, CatSkin skin, double tSec, bool hovered)
+        {
             if (width <= 0 || height <= 0) return;
+            if (skin == CatSkin.Classic)
+            {
+                ClassicRenderer.Draw(dc, width, height, mode, tSec, hovered);
+                return;
+            }
+
             EnsureLoaded();
 
             double s = Math.Min(width / BaseW, height / BaseH);

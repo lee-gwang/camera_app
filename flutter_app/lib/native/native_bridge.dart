@@ -36,6 +36,9 @@ abstract final class NativeBridge {
   /// 치즈 애니메이션 동작 모드(play / sleep / walk / hospital)를 직접 바꾼다.
   static Future<void> setAnimMode(String mode) => _call<void>('setAnimMode', mode);
 
+  /// 고양이 스킨(classic / nanobanana)을 위젯·오버레이·Live Activity에 반영한다.
+  static Future<void> setCatSkin(String skin) => _call<void>('setCatSkin', skin);
+
   // ---- 안드로이드: 감지 상태·위젯·Live Update·떠다니는 고양이 ----
 
   static Future<CatStatus> status() async {
@@ -119,6 +122,7 @@ class CatStatus {
     this.snapshotPath,
     this.snapshotVersion = 0,
     this.animMode = 'play',
+    this.catSkin = 'nanobanana',
   });
 
   factory CatStatus.fromMap(Map<Object?, Object?> m) => CatStatus(
@@ -130,6 +134,7 @@ class CatStatus {
         snapshotPath: m['snapshotPath'] as String?,
         snapshotVersion: (m['snapshotVersion'] as num?)?.toInt() ?? 0,
         animMode: (m['animMode'] as String?) ?? 'play',
+        catSkin: (m['catSkin'] as String?) ?? 'nanobanana',
       );
 
   final bool detected;
@@ -140,6 +145,7 @@ class CatStatus {
   final String? snapshotPath;
   final int snapshotVersion;
   final String animMode;
+  final String catSkin;
 }
 
 /// "방금 전", "3분 전" 같은 상대 시간.

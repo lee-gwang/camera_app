@@ -67,8 +67,21 @@ namespace CatCamDesktop
         private bool _qrHandling;
         private HomeSnapshot _lastSnap;
 
+        // 상단 탭 및 스킨 전환 UI
+        private Button _tabHomeBtn;
+        private Button _tabSkinBtn;
+        private StackPanel _homeTabPanel;
+        private StackPanel _skinTabPanel;
+        private Border _skinCardClassic;
+        private Border _skinCardNano;
+        private TextBlock _skinBadgeClassic;
+        private TextBlock _skinBadgeNano;
+        private CatVisualCanvas _skinPreviewClassic;
+        private CatVisualCanvas _skinPreviewNano;
+
         public event Action RefreshHomeRequested;
         public event Action HiddenToTray;
+        public event Action<CatSkin> SkinSelected;
 
         public DashboardWindow(AppConfig cfg, FirebaseHomeClient fb, FloatingCatWindow catWin, LiveCameraHost camHost)
         {
@@ -139,10 +152,44 @@ namespace CatCamDesktop
             }
         }
 
+        public void SyncPreviewMode(CatAnimMode mode)
+        {
+            if (_previewCat != null) _previewCat.Mode = mode;
+            if (_skinPreviewClassic != null) _skinPreviewClassic.Mode = mode;
+            if (_skinPreviewNano != null) _skinPreviewNano.Mode = mode;
+        }
+
+        public void ApplySkinUi(CatSkin skin)
+        {
+            if (_previewCat != null) _previewCat.Skin = skin;
+            if (_skinCardClassic != null)
+            {
+                bool isClassic = (skin == CatSkin.Classic);
+                _skinCardClassic.BorderBrush = new SolidColorBrush(isClassic ? TossBlue : Color.FromRgb(0xE5, 0xE8, 0xEB));
+                _skinCardClassic.BorderThickness = new Thickness(isClassic ? 2 : 1);
+                if (_skinBadgeClassic != null)
+                {
+                    _skinBadgeClassic.Text = isClassic ? "적용 중" : "이 스킨 쓰기";
+                    _skinBadgeClassic.Foreground = new SolidColorBrush(isClassic ? TossBlueText : Ink500);
+                }
+            }
+            if (_skinCardNano != null)
+            {
+                bool isNano = (skin == CatSkin.NanoBanana);
+                _skinCardNano.BorderBrush = new SolidColorBrush(isNano ? TossBlue : Color.FromRgb(0xE5, 0xE8, 0xEB));
+                _skinCardNano.BorderThickness = new Thickness(isNano ? 2 : 1);
+                if (_skinBadgeNano != null)
+                {
+                    _skinBadgeNano.Text = isNano ? "적용 중" : "이 스킨 쓰기";
+                    _skinBadgeNano.Foreground = new SolidColorBrush(isNano ? TossBlueText : Ink500);
+                }
+            }
+        }
+
         public void UpdateSnapshot(HomeSnapshot snap, CatAnimMode activeMode, string statusTitle)
         {
             _lastSnap = snap;
-            _previewCat.Mode = activeMode;
+            SyncPreviewMode(activeMode);
             _statusHeadline.Text = statusTitle;
 
             bool connected = !string.IsNullOrEmpty(_cfg.HomeId) && snap != null && !string.IsNullOrEmpty(snap.HomeId);
@@ -229,6 +276,50 @@ namespace CatCamDesktop
             Grid.SetColumn(_connBadge, 1);
             header.Children.Add(_connBadge);
             root.Children.Add(header);
+
+            // ---- 상단 탭 바 (내 고양이 | 고양이 스킨) ----
+            var tabBar = new Border
+            {
+                Background = new SolidColorBrush(Color.FromRgb(0xEA, 0xEE, 0xF4)),
+                CornerRadius = new CornerRadius(14),
+                Padding = new Thickness(4),
+                Margin = new Thickness(0, 0, 0, 14)
+            };
+            var tabGrid = new Grid();
+            tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            tabGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            _tabHomeBtn = new Button
+            {
+                Content = "내 고양이",
+                Padding = new Thickness(8, 8, 8, 8),
+                BorderThickness = new Thickness(0),
+                FontSize = 13.5,
+                FontWeight = FontWeights.Bold,
+                Cursor = Cursors.Hand
+            };
+            _tabHomeBtn.Click += delegate { SwitchTab(0); };
+            Grid.SetColumn(_tabHomeBtn, 0);
+            tabGrid.Children.Add(_tabHomeBtn);
+
+            _tabSkinBtn = new Button
+            {
+                Content = "고양이 스킨",
+                Padding = new Thickness(8, 8, 8, 8),
+                BorderThickness = new Thickness(0),
+                FontSize = 13.5,
+                FontWeight = FontWeights.Bold,
+                Cursor = Cursors.Hand
+            };
+            _tabSkinBtn.Click += delegate { SwitchTab(1); };
+            Grid.SetColumn(_tabSkinBtn, 1);
+            tabGrid.Children.Add(_tabSkinBtn);
+
+            tabBar.Child = tabGrid;
+            root.Children.Add(tabBar);
+
+            _homeTabPanel = new StackPanel();
+            root.Children.Add(_homeTabPanel);
 
             // ---- 1. 폰으로 QR 찍어서 연결하기 카드 (미연결 시 최상단 노출) ----
             _pairCard = MakeCard();
@@ -390,7 +481,7 @@ namespace CatCamDesktop
             pairStack.Children.Add(altExpander);
 
             _pairCard.Child = pairStack;
-            root.Children.Add(_pairCard);
+            _homeTabPanel.Children.Add(_pairCard);
 
             // ---- 2. 고양이 현재 상태 카드 ----
             var statusCard = MakeCard();
@@ -398,7 +489,9 @@ namespace CatCamDesktop
             statusGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
             statusGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            _previewCat = new CatVisualCanvas { Width = 148, Height = 122, Mode = CatStatusHelper.FromPetStatus(_cfg.ManualMode) };
+            CatAnimMode initMode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
+            CatSkin initSkin = CatSkinHelper.Parse(_cfg.CatSkin);
+            _previewCat = new CatVisualCanvas { Width = 148, Height = 122, Mode = initMode, Skin = initSkin };
             var catFrame = new Border
             {
                 Background = new SolidColorBrush(BgTile),
@@ -460,7 +553,7 @@ namespace CatCamDesktop
             statusOuter.Children.Add(poseGrid);
 
             statusCard.Child = statusOuter;
-            root.Children.Add(statusCard);
+            _homeTabPanel.Children.Add(statusCard);
 
             // ---- 3. 실시간 카메라 보기 카드 ----
             var camCard = MakeCard();
@@ -483,7 +576,7 @@ namespace CatCamDesktop
             _camerasPanel = new StackPanel();
             camOuter.Children.Add(_camerasPanel);
             camCard.Child = camOuter;
-            root.Children.Add(camCard);
+            _homeTabPanel.Children.Add(camCard);
 
             // ---- 4. 데스크톱 설정 카드 ----
             var setCard = MakeCard();
@@ -565,7 +658,150 @@ namespace CatCamDesktop
 
             setStack.Children.Add(bottomRow);
             setCard.Child = setStack;
-            root.Children.Add(setCard);
+            _homeTabPanel.Children.Add(setCard);
+
+            // ---- 스킨 탭 패널 ----
+            _skinTabPanel = new StackPanel { Visibility = Visibility.Collapsed };
+
+            var skinIntro = MakeCard();
+            var skinIntroStack = new StackPanel();
+            skinIntroStack.Children.Add(new TextBlock
+            {
+                Text = "바탕화면 고양이 스킨",
+                FontSize = 17,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Ink900)
+            });
+            skinIntroStack.Children.Add(new TextBlock
+            {
+                Text = "원래 코드 고양이와 나노바나나 관절 리깅 버전을 실시간으로 갈아끼우면서 비교해 보세요. 바탕화면 위젯과 트레이에도 바로 반영됩니다.",
+                FontSize = 12.5,
+                Foreground = new SolidColorBrush(Ink500),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 6, 0, 12)
+            });
+
+            var poseTestLabel = new TextBlock
+            {
+                Text = "동작 미리보기 바꿔보기",
+                FontSize = 12,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = new SolidColorBrush(Ink700),
+                Margin = new Thickness(0, 0, 0, 6)
+            };
+            skinIntroStack.Children.Add(poseTestLabel);
+            var skinPoseGrid = new Grid();
+            for (int i = 0; i < 4; i++) skinPoseGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            AddPoseBtn(skinPoseGrid, 0, "놀고 있음", CatAnimMode.Play);
+            AddPoseBtn(skinPoseGrid, 1, "자는 중", CatAnimMode.Sleep);
+            AddPoseBtn(skinPoseGrid, 2, "산책 중", CatAnimMode.Walk);
+            AddPoseBtn(skinPoseGrid, 3, "병원", CatAnimMode.Hospital);
+            skinIntroStack.Children.Add(skinPoseGrid);
+
+            skinIntro.Child = skinIntroStack;
+            _skinTabPanel.Children.Add(skinIntro);
+
+            _skinPreviewClassic = new CatVisualCanvas { Width = 148, Height = 122, Mode = initMode, Skin = CatSkin.Classic };
+            _skinCardClassic = BuildSkinOptionCard(
+                "오리지널 치즈 (코드 벡터)",
+                "처음 만든 깔끔한 코드 벡터 고양이 버전입니다.",
+                _skinPreviewClassic,
+                CatSkin.Classic,
+                out _skinBadgeClassic
+            );
+            _skinTabPanel.Children.Add(_skinCardClassic);
+
+            _skinPreviewNano = new CatVisualCanvas { Width = 148, Height = 122, Mode = initMode, Skin = CatSkin.NanoBanana };
+            _skinCardNano = BuildSkinOptionCard(
+                "나노바나나 리깅 (파츠 관절)",
+                "머리·몸통·팔·다리·꼬리 파츠가 따로 움직이는 나노바나나 버전입니다.",
+                _skinPreviewNano,
+                CatSkin.NanoBanana,
+                out _skinBadgeNano
+            );
+            _skinTabPanel.Children.Add(_skinCardNano);
+
+            root.Children.Add(_skinTabPanel);
+
+            SwitchTab(0);
+            ApplySkinUi(initSkin);
+        }
+
+        private void SwitchTab(int tabIndex)
+        {
+            bool isHome = (tabIndex == 0);
+            _homeTabPanel.Visibility = isHome ? Visibility.Visible : Visibility.Collapsed;
+            _skinTabPanel.Visibility = isHome ? Visibility.Collapsed : Visibility.Visible;
+
+            _tabHomeBtn.Background = new SolidColorBrush(isHome ? BgCard : Colors.Transparent);
+            _tabHomeBtn.Foreground = new SolidColorBrush(isHome ? Ink900 : Ink500);
+            _tabSkinBtn.Background = new SolidColorBrush(isHome ? Colors.Transparent : BgCard);
+            _tabSkinBtn.Foreground = new SolidColorBrush(isHome ? Ink500 : Ink900);
+        }
+
+        private Border BuildSkinOptionCard(string title, string desc, CatVisualCanvas preview, CatSkin skin, out TextBlock badgeText)
+        {
+            var card = MakeCard();
+            card.Cursor = Cursors.Hand;
+
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(160) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+            var frame = new Border
+            {
+                Background = new SolidColorBrush(BgTile),
+                CornerRadius = new CornerRadius(16),
+                Padding = new Thickness(6),
+                Child = preview
+            };
+            Grid.SetColumn(frame, 0);
+            grid.Children.Add(frame);
+
+            var info = new StackPanel { Margin = new Thickness(16, 4, 0, 4), VerticalAlignment = VerticalAlignment.Center };
+            info.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontSize = 15.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Ink900)
+            });
+            info.Children.Add(new TextBlock
+            {
+                Text = desc,
+                FontSize = 12.5,
+                Foreground = new SolidColorBrush(Ink500),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 6, 0, 12)
+            });
+
+            badgeText = new TextBlock
+            {
+                Text = "이 스킨 쓰기",
+                FontSize = 12.5,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(TossBlueText)
+            };
+            var badgePill = new Border
+            {
+                Background = new SolidColorBrush(TossBlueSoft),
+                CornerRadius = new CornerRadius(10),
+                Padding = new Thickness(12, 6, 12, 6),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Child = badgeText
+            };
+            info.Children.Add(badgePill);
+
+            Grid.SetColumn(info, 1);
+            grid.Children.Add(info);
+            card.Child = grid;
+
+            CatSkin capturedSkin = skin;
+            card.MouseLeftButtonUp += delegate
+            {
+                if (SkinSelected != null) SkinSelected(capturedSkin);
+            };
+            return card;
         }
 
         // ---- PC QR 세션 발급 및 폴링 ----
@@ -731,7 +967,7 @@ namespace CatCamDesktop
                 _cfg.ManualMode = mode.ToString().ToLowerInvariant();
                 ConfigStore.Save(_cfg);
                 _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode));
-                _previewCat.Mode = mode;
+                SyncPreviewMode(mode);
                 _statusHeadline.Text = CatStatusHelper.DisplayTitle(_cfg.ManualMode, mode);
             };
             Grid.SetColumn(btn, col);

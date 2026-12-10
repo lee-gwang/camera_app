@@ -34,6 +34,8 @@ data class CatStatus(
     val petBy: String = "",
     /** 치즈 애니메이션 동작 모드 (play / sleep / walk / hospital). */
     val animMode: String = "play",
+    /** 고양이 스킨 (classic / nanobanana). */
+    val catSkin: String = "nanobanana",
 )
 
 /**
@@ -56,7 +58,10 @@ object CatStatusStore {
     private const val KEY_PET_SINCE = "pet_since"
     private const val KEY_PET_BY = "pet_by"
     private const val KEY_ANIM_MODE = "anim_mode"
+    private const val KEY_CAT_SKIN = "cat_skin"
     private const val SNAPSHOT_FILE = "latest_snapshot.jpg"
+
+    fun normalizeSkin(raw: String?): String = if (raw == "classic") "classic" else "nanobanana"
 
     private val _state = MutableStateFlow(CatStatus())
     val state: StateFlow<CatStatus> = _state.asStateFlow()
@@ -76,6 +81,7 @@ object CatStatusStore {
             petSinceMillis = p.getLong(KEY_PET_SINCE, 0L),
             petBy = p.getString(KEY_PET_BY, "") ?: "",
             animMode = p.getString(KEY_ANIM_MODE, "play") ?: "play",
+            catSkin = normalizeSkin(p.getString(KEY_CAT_SKIN, "nanobanana")),
         )
         _state.value = status
         return status
@@ -148,15 +154,46 @@ object CatStatusStore {
     /** 설정 탭에서 치즈 동작 모드(놀기/잠자기/산책/병원)를 직접 바꾼다. */
     suspend fun setAnimMode(context: Context, mode: String) {
         val app = context.applicationContext
+        CatSceneRenderer.ensurePartsLoaded(app)
         val prev = load(app)
         val normalized = CatSceneRenderer.modeOf(mode)
         var ver = prev.snapshotVersion
         if (prev.detected) {
-            val frame = CatSceneRenderer.renderCatFrame(0L, prev.confidence.coerceAtLeast(95), prev.cameraName, normalized)
+            val frame = CatSceneRenderer.renderCatFrame(
+                0L,
+                prev.confidence.coerceAtLeast(95),
+                prev.cameraName,
+                normalized,
+                skin = prev.catSkin,
+            )
             snapshotFile(app).outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             ver = System.currentTimeMillis()
         }
         val next = prev.copy(animMode = normalized.key, snapshotVersion = ver)
+        save(app, next)
+        CatCamWidget().updateAll(app)
+        CatLiveUpdateNotifier.update(app, next)
+    }
+
+    /** 고양이 스킨(classic / nanobanana)을 바꾸고 위젯·알림을 갱신한다. */
+    suspend fun setCatSkin(context: Context, skin: String) {
+        val app = context.applicationContext
+        CatSceneRenderer.ensurePartsLoaded(app)
+        val prev = load(app)
+        val norm = normalizeSkin(skin)
+        var ver = prev.snapshotVersion
+        if (prev.detected) {
+            val frame = CatSceneRenderer.renderCatFrame(
+                0L,
+                prev.confidence.coerceAtLeast(95),
+                prev.cameraName,
+                CatSceneRenderer.modeOf(prev.animMode),
+                skin = norm,
+            )
+            snapshotFile(app).outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            ver = System.currentTimeMillis()
+        }
+        val next = prev.copy(catSkin = norm, snapshotVersion = ver)
         save(app, next)
         CatCamWidget().updateAll(app)
         CatLiveUpdateNotifier.update(app, next)
@@ -183,6 +220,7 @@ object CatStatusStore {
             putLong(KEY_PET_SINCE, s.petSinceMillis)
             putString(KEY_PET_BY, s.petBy)
             putString(KEY_ANIM_MODE, s.animMode)
+            putString(KEY_CAT_SKIN, s.catSkin)
         }
         _state.value = s
     }

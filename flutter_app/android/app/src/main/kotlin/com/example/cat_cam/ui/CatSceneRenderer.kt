@@ -1,19 +1,27 @@
 package com.example.cat_cam.ui
 
+import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import androidx.core.graphics.PathParser
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 
 /**
@@ -55,17 +63,45 @@ object CatSceneRenderer {
     const val OVERLAY_WIDTH = 216f
     const val OVERLAY_HEIGHT = 136f
 
+    private const val NANO_W = 240f
+    private const val NANO_H = 190f
+    private val PART_NAMES = listOf(
+        "head", "head_sleep", "torso", "tail", "leg_front", "leg_hind",
+        "wand", "ball", "butterfly", "medkit", "heart",
+    )
+    private val partsCache = ConcurrentHashMap<String, Bitmap>()
+    @Volatile private var partsLoaded = false
+
+    fun ensurePartsLoaded(context: Context) {
+        if (partsLoaded) return
+        synchronized(this) {
+            if (partsLoaded) return
+            val am = context.applicationContext.assets
+            for (name in PART_NAMES) {
+                runCatching {
+                    am.open("flutter_assets/assets/cat_parts/$name.png").use { stream ->
+                        BitmapFactory.decodeStream(stream)?.let { partsCache[name] = it }
+                    }
+                }
+            }
+            if (partsCache.containsKey("torso")) {
+                partsLoaded = true
+            }
+        }
+    }
+
     fun renderCatFrame(
         elapsedMs: Long,
         confidence: Int,
         cameraLabel: String,
         mode: Mode = Mode.PLAY,
         scale: Float = 2f,
+        skin: String = "nanobanana",
     ): Bitmap {
         val bmp = Bitmap.createBitmap((WIDTH * scale).toInt(), (HEIGHT * scale).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.scale(scale, scale)
-        drawScene(c, Paint(Paint.ANTI_ALIAS_FLAG), elapsedMs, confidence, cameraLabel, mode)
+        drawScene(c, Paint(Paint.ANTI_ALIAS_FLAG), elapsedMs, confidence, cameraLabel, mode, skin = skin)
         return bmp
     }
 
@@ -77,6 +113,7 @@ object CatSceneRenderer {
         confidence: Int,
         cameraLabel: String,
         mode: Mode = Mode.PLAY,
+        skin: String = "nanobanana",
     ) {
         val w = WIDTH
         val h = HEIGHT
@@ -96,7 +133,15 @@ object CatSceneRenderer {
         p.color = INK
         c.drawRect(0f, 138f, w, h, p)
 
-        drawModeActor(c, p, elapsedMs, mode, overlayOnly = false)
+        if (skin == "nanobanana" && partsCache["torso"] != null) {
+            c.save()
+            c.translate(69.6f, 23.0f)
+            c.scale(0.72f, 0.72f)
+            drawNanoActor(c, elapsedMs, mode)
+            c.restore()
+        } else {
+            drawModeActor(c, p, elapsedMs, mode, overlayOnly = false)
+        }
 
         // 은은한 스캔라인
         p.color = Color.argb(8, 255, 255, 255)
@@ -136,9 +181,24 @@ object CatSceneRenderer {
     }
 
     /** 안드로이드 '떠다니는 치즈' 전용: 배경·테두리·글자 없이 투명 배경에 치즈와 소품만 그린다. */
-    fun drawCharacterOnly(c: Canvas, p: Paint, elapsedMs: Long, mode: Mode = Mode.PLAY) {
+    fun drawCharacterOnly(
+        c: Canvas,
+        p: Paint,
+        elapsedMs: Long,
+        mode: Mode = Mode.PLAY,
+        skin: String = "nanobanana",
+    ) {
         p.reset()
         p.isAntiAlias = true
+        if (skin == "nanobanana" && partsCache["torso"] != null) {
+            val s = min(OVERLAY_WIDTH / NANO_W, OVERLAY_HEIGHT / NANO_H)
+            c.save()
+            c.translate((OVERLAY_WIDTH - NANO_W * s) / 2f, (OVERLAY_HEIGHT - NANO_H * s) / 2f)
+            c.scale(s, s)
+            drawNanoActor(c, elapsedMs, mode)
+            c.restore()
+            return
+        }
         c.save()
         c.translate(-48f, -20f)
         drawModeActor(c, p, elapsedMs, mode, overlayOnly = true)
@@ -152,6 +212,287 @@ object CatSceneRenderer {
             Mode.WALK -> drawWalkCat(c, p, elapsedMs, overlayOnly)
             Mode.HOSPITAL -> drawHospitalCat(c, p, elapsedMs, overlayOnly)
         }
+    }
+
+    // ---------------- 0-NANO. 나노바나나 파츠 리깅 스킨 ----------------
+
+    private val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val darkLimbPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        alpha = 214
+        colorFilter = PorterDuffColorFilter(0x346B3A0A, PorterDuff.Mode.SRC_ATOP)
+    }
+
+    private fun drawNanoActor(c: Canvas, elapsedMs: Long, mode: Mode) {
+        val t = elapsedMs / 1000f
+        when (mode) {
+            Mode.SLEEP -> drawNanoSleep(c, t)
+            Mode.WALK -> drawNanoWalk(c, t, elapsedMs)
+            Mode.HOSPITAL -> drawNanoHospital(c, t)
+            Mode.PLAY -> drawNanoPlay(c, t)
+        }
+    }
+
+    private fun drawNanoPartPivoted(
+        c: Canvas,
+        name: String,
+        worldPivotX: Float,
+        worldPivotY: Float,
+        drawW: Float,
+        drawH: Float,
+        pivotNormX: Float,
+        pivotNormY: Float,
+        rotDeg: Float,
+        darken: Boolean = false,
+    ) {
+        val bmp = partsCache[name] ?: return
+        val px = drawW * pivotNormX
+        val py = drawH * pivotNormY
+        c.save()
+        c.translate(worldPivotX, worldPivotY)
+        if (abs(rotDeg) > 0.001f) c.rotate(rotDeg)
+        val dst = RectF(-px, -py, drawW - px, drawH - py)
+        c.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), dst, if (darken) darkLimbPaint else imgPaint)
+        c.restore()
+    }
+
+    private fun drawNanoTorso(c: Canvas, x: Float, y: Float, w: Float, h: Float, sx: Float, sy: Float) {
+        val bmp = partsCache["torso"] ?: return
+        c.save()
+        c.translate(x + w * 0.5f, y + h)
+        c.scale(sx, sy)
+        c.translate(-(x + w * 0.5f), -(y + h))
+        c.drawBitmap(bmp, Rect(0, 0, bmp.width, bmp.height), RectF(x, y, x + w, y + h), imgPaint)
+        c.restore()
+    }
+
+    private fun drawNanoPlay(c: Canvas, t: Float) {
+        val tailRot = sin(t * 4.4f) * 14f
+        val wandRot = -6f + sin(t * 2.8f) * 10f
+        val armRaise = max(0f, sin(t * 5.0f))
+        val armRot = armRaise * 50f
+        val bodyBob = -abs(sin(t * 2.5f)) * 2.2f
+        val headRot = sin(t * 2.5f) * 4f - armRaise * 3.5f
+        val ballSlide = sin(t * 2.5f) * 8f
+        val ballSpin = sin(t * 2.5f) * -35f
+
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x28191F28
+        c.drawOval(RectF(86f, 159.5f, 202f, 176.5f), p)
+        c.drawOval(RectF(42f + ballSlide, 163.5f, 82f + ballSlide, 174.5f), p)
+
+        drawNanoPartPivoted(c, "wand", 20f, 82f, 64f, 68f, 0.14f, 0.88f, wandRot)
+        drawNanoPartPivoted(c, "leg_front", 108f, 127f + bodyBob, 17f, 41f, 0.50f, 0.18f, 6f, darken = true)
+        drawNanoPartPivoted(c, "tail", 184f, 122f + bodyBob, 40f, 52f, 0.18f, 0.88f, tailRot)
+        drawNanoTorso(c, 85f, 96f + bodyBob, 114f, 60f, 1f, 1f)
+        drawNanoPartPivoted(c, "leg_hind", 174f, 127f + bodyBob, 25f, 44f, 0.50f, 0.22f, -6f)
+        drawNanoPartPivoted(c, "leg_front", 123f, 126f + bodyBob, 18f, 44f, 0.50f, 0.18f, armRot)
+        drawNanoPartPivoted(c, "head", 110f, 108f + bodyBob, 100f, 81f, 0.52f, 0.86f, headRot)
+        drawNanoPartPivoted(c, "ball", 62f + ballSlide, 155f, 42f, 30f, 0.42f, 0.50f, ballSpin)
+    }
+
+    private fun drawNanoSleep(c: Canvas, t: Float) {
+        val breath = (sin(t * 2.0f) + 1f) * 0.5f
+        val sx = 1f + breath * 0.024f
+        val sy = 1f - breath * 0.028f
+        val headNod = -3f + breath * 2.2f
+        val tailRot = 72f + sin(t * 1.4f) * 4.5f
+
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x28191F28
+        c.drawOval(RectF(38f, 158f, 214f, 180f), p)
+        val cushion = RectF(42f, 124f, 210f, 172f)
+        p.color = 0xFFCEE2FA.toInt()
+        c.drawOval(cushion, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2.0f
+        p.color = 0xFFA6C1E0.toInt()
+        c.drawOval(cushion, p)
+        p.style = Paint.Style.FILL
+        p.color = 0xFFEBF3FE.toInt()
+        c.drawOval(RectF(52f, 127f, 200f, 159f), p)
+        stroke(c, p, "M84,150 Q126,162 168,150", 0xFFB2CCEA.toInt(), 1.6f)
+
+        drawNanoPartPivoted(c, "tail", 178f, 138f, 38f, 50f, 0.18f, 0.88f, tailRot)
+        drawNanoTorso(c, 85f, 100f, 114f, 60f, sx, sy)
+        drawNanoPartPivoted(c, "leg_front", 128f, 146f, 16f, 36f, 0.50f, 0.18f, 84f, darken = true)
+        drawNanoPartPivoted(c, "leg_front", 142f, 148f, 16f, 36f, 0.50f, 0.18f, 86f)
+
+        val hx = 108f
+        val hy = 123f - breath * 1.6f
+        drawNanoPartPivoted(c, "head_sleep", hx, hy, 100f, 81f, 0.52f, 0.86f, headNod)
+
+        val bubR = 4.2f + breath * 4.2f
+        val bx = hx - 20f - breath * 2.0f
+        val by = hy - 14f - breath * 1.5f
+        p.color = 0x91D2EAFF.toInt()
+        c.drawCircle(bx, by, bubR, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.2f
+        p.color = 0xDCFFFFFF.toInt()
+        c.drawCircle(bx, by, bubR, p)
+        p.style = Paint.Style.FILL
+        p.color = Color.WHITE
+        c.drawCircle(bx - bubR * 0.3f, by - bubR * 0.3f, 1.4f, p)
+
+        p.isFakeBoldText = true
+        for ((x0, y0, offset, fs) in listOf(
+            floatArrayOf(164f, 68f, 0f, 17f),
+            floatArrayOf(184f, 48f, 0.5f, 13f),
+        )) {
+            val cyc = (t * 0.42f + offset) % 1f
+            val alpha = (sin(cyc * PI) * 230).toInt().coerceIn(30, 230)
+            p.color = Color.argb(alpha, 107, 124, 255)
+            p.textSize = fs
+            c.drawText("Z", x0 + cyc * 6f, y0 - cyc * 16f, p)
+        }
+        p.isFakeBoldText = false
+    }
+
+    private fun drawNanoWalk(c: Canvas, t: Float, ms: Long) {
+        val phase = t * 7.2f
+        val swing = sin(phase) * 24f
+        val bob = -abs(sin(phase)) * 4.5f
+        val tilt = cos(phase) * 2.2f
+        val tailRot = -6f + sin(phase * 0.8f) * 12f
+
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x28191F28
+        c.drawOval(RectF(80f, 160.5f, 200f, 177.5f), p)
+
+        fun leaf(cx: Float, cy: Float, rx: Float, ry: Float, col: Int, deg: Float) {
+            c.save()
+            c.translate(cx, cy)
+            c.rotate(deg)
+            p.color = col
+            c.drawOval(RectF(-rx, -ry, rx, ry), p)
+            c.restore()
+        }
+        leaf(62f + ((ms / 15L) % 140L), 167f, 5.0f, 2.2f, 0xFF2EB875.toInt(), -15f)
+        leaf(62f + (((ms + 1100L) / 15L) % 140L), 170f, 4.2f, 2.0f, 0xFF1F9A5C.toInt(), 14f)
+
+        drawNanoPartPivoted(c, "leg_front", 104f, 127f + bob, 17f, 42f, 0.50f, 0.18f, swing, darken = true)
+        drawNanoPartPivoted(c, "leg_hind", 158f, 125f + bob, 24f, 43f, 0.50f, 0.22f, -swing, darken = true)
+        drawNanoPartPivoted(c, "tail", 184f, 114f + bob, 38f, 50f, 0.18f, 0.88f, tailRot)
+
+        c.save()
+        c.rotate(tilt, 142f, 124f + bob)
+        drawNanoTorso(c, 85f, 92f + bob, 114f, 60f, 1f, 1f)
+        val tx = 85f
+        val ty = 92f + bob
+        val strap = android.graphics.Path().apply {
+            moveTo(tx + 12f, ty + 16f)
+            cubicTo(tx + 20f, ty + 38f, tx + 34f, ty + 52f, tx + 50f, ty + 56f)
+        }
+        p.style = Paint.Style.STROKE
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeWidth = 7.0f
+        p.color = 0xFF208C56.toInt()
+        c.drawPath(strap, p)
+        p.strokeWidth = 4.6f
+        p.color = 0xFF2EB875.toInt()
+        c.drawPath(strap, p)
+        val bx = tx + 16f
+        val by = ty + 36f
+        p.style = Paint.Style.FILL
+        p.color = 0xFFFFC233.toInt()
+        c.drawCircle(bx, by, 5.5f, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.6f
+        p.color = 0xFFB87400.toInt()
+        c.drawCircle(bx, by, 5.5f, p)
+        p.style = Paint.Style.FILL
+        p.color = 0xFF8C5200.toInt()
+        c.drawCircle(bx, by + 1.5f, 1.4f, p)
+        c.restore()
+
+        drawNanoPartPivoted(c, "leg_front", 124f, 127f + bob, 18f, 44f, 0.50f, 0.18f, -swing)
+        drawNanoPartPivoted(c, "leg_hind", 174f, 126f + bob, 25f, 44f, 0.50f, 0.22f, swing)
+        drawNanoPartPivoted(c, "head", 109f, 103f + bob * 0.85f, 100f, 81f, 0.52f, 0.86f, sin(phase) * 3.5f)
+
+        val bfx = 44f + sin(t * 2.8f) * 6f
+        val bfy = 44f + cos(t * 3.6f) * 7f
+        val wingFlap = 0.48f + 0.52f * abs(sin(t * 14f))
+        partsCache["butterfly"]?.let { bf ->
+            c.save()
+            c.translate(bfx, bfy)
+            c.scale(wingFlap, 1f)
+            c.drawBitmap(bf, Rect(0, 0, bf.width, bf.height), RectF(-18f, -18f, 18f, 18f), imgPaint)
+            c.restore()
+        }
+    }
+
+    private fun drawNanoHospital(c: Canvas, t: Float) {
+        val breath = (sin(t * 2.2f) + 1f) * 0.5f
+        val headRot = sin(t * 1.9f) * 3.8f
+        val tailRot = -8f + sin(t * 2.2f) * 5f
+        val heartScale = 0.90f + 0.14f * sin(t * 4.5f)
+        val heartBob = sin(t * 2.4f) * 3.5f
+
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x28191F28
+        c.drawOval(RectF(86f, 159.5f, 202f, 176.5f), p)
+        c.drawOval(RectF(24f, 160f, 72f, 172f), p)
+
+        partsCache["medkit"]?.let { med ->
+            c.drawBitmap(med, Rect(0, 0, med.width, med.height), RectF(26f, 118f, 70f, 170f), imgPaint)
+        }
+
+        val headPx = 112f
+        val headPy = 109f
+        val coneBack = RectF(headPx - 58f, headPy - 75f, headPx + 54f, headPy + 7f)
+        c.save()
+        c.rotate(headRot, headPx, headPy)
+        p.color = 0x30CBE6FF
+        c.drawOval(coneBack, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2.0f
+        p.color = 0xD959A5FF.toInt()
+        c.drawOval(coneBack, p)
+        p.style = Paint.Style.FILL
+        c.restore()
+
+        drawNanoPartPivoted(c, "leg_front", 110f, 128f, 17f, 41f, 0.50f, 0.18f, 4f, darken = true)
+        drawNanoPartPivoted(c, "tail", 184f, 124f, 38f, 50f, 0.18f, 0.88f, tailRot)
+        drawNanoTorso(c, 87f, 98f, 112f, 59f, 1f + breath * 0.012f, 1f - breath * 0.014f)
+        drawNanoPartPivoted(c, "leg_hind", 174f, 128f, 25f, 44f, 0.50f, 0.22f, -6f)
+        drawNanoPartPivoted(c, "leg_front", 125f, 127f, 18f, 44f, 0.50f, 0.18f, -4f)
+
+        c.save()
+        c.rotate(headRot, headPx, headPy)
+        drawNanoPartPivoted(c, "head", headPx, headPy, 100f, 81f, 0.52f, 0.86f, 0f)
+
+        c.save()
+        c.rotate(16f, headPx + 14f, headPy - 56f)
+        val band = RectF(headPx + 3f, headPy - 62f, headPx + 25f, headPy - 52f)
+        p.color = 0xFFFFF8EC.toInt()
+        c.drawRoundRect(band, 4f, 4f, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 1.6f
+        p.color = 0xFFC98A52.toInt()
+        c.drawRoundRect(band, 4f, 4f, p)
+        p.style = Paint.Style.FILL
+        p.color = 0xFFF04452.toInt()
+        c.drawRoundRect(RectF(headPx + 12.5f, headPy - 59.5f, headPx + 15.5f, headPy - 54.5f), 1f, 1f, p)
+        c.drawRoundRect(RectF(headPx + 11.5f, headPy - 58.5f, headPx + 16.5f, headPy - 55.5f), 1f, 1f, p)
+        c.restore()
+
+        val frontCollar = android.graphics.Path().apply {
+            moveTo(headPx - 54f, headPy - 20f)
+            cubicTo(headPx - 36f, headPy + 12f, headPx + 30f, headPy + 12f, headPx + 48f, headPy - 20f)
+            lineTo(headPx + 34f, headPy - 12f)
+            cubicTo(headPx + 20f, headPy + 2f, headPx - 24f, headPy + 2f, headPx - 38f, headPy - 12f)
+            close()
+        }
+        p.color = 0x5EBFE0FF
+        c.drawPath(frontCollar, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = 2.0f
+        p.color = 0xD959A5FF.toInt()
+        c.drawPath(frontCollar, p)
+        p.style = Paint.Style.FILL
+        c.restore()
+
+        drawNanoPartPivoted(c, "heart", 186f, 42f + heartBob, 24f * heartScale, 22f * heartScale, 0.5f, 0.5f, 0f)
     }
 
     // ---------------- 1. 놀고 있는 치즈 (앞발 쪽 공 + 깃털 낚싯대) ----------------

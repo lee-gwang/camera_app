@@ -50,8 +50,11 @@ struct CatSceneView: View {
             let k = geo.size.width / 320
             let pose = CatPose.of(state)
             let napping = state.mood == .nap
+            let useNano = (state.skin != "classic")
             ZStack(alignment: .topLeading) {
-                if napping {
+                if useNano {
+                    NanoSceneView(state: state, k: k)
+                } else if napping {
                     // 자는 중: 움직일 게 없으니 벡터 그림 한 장
                     Group {
                         LinearGradient(colors: [Mock.roomB, Mock.roomA], startPoint: .top, endPoint: .bottom)
@@ -188,7 +191,12 @@ struct CatFaceView: View {
 
     var body: some View {
         GeometryReader { geo in
-            if state.mood == .nap {
+            if state.skin != "classic" {
+                Image(state.mood == .nap ? "cat_part_head_sleep" : "cat_part_head")
+                    .resizable()
+                    .scaledToFit()
+                    .padding(geo.size.width * 0.08)
+            } else if state.mood == .nap {
                 CatBody(pose: CatPose.of(state), napping: true, k: geo.size.width / 88,
                         viewBox: CGRect(x: 80, y: 46, width: 88, height: 88))
             } else {
@@ -273,5 +281,178 @@ struct FrameImage: View {
             .resizable()
             .scaledToFit()
             .accessibilityHidden(true)
+    }
+}
+
+/// 나노바나나 파츠 리깅 장면을 Live Activity / Widget에서 그대로 렌더링한다.
+private struct NanoSceneView: View {
+    let state: CatActivityAttributes.ContentState
+    let k: CGFloat
+
+    private var t: Double { Double(state.frame % 10) * 0.25 }
+
+    private var mode: String {
+        if state.mood == .nap || state.animMode == "sleep" { return "sleep" }
+        return state.animMode
+    }
+
+    var body: some View {
+        let s = 0.72 * k
+        let ox = 69.6 * k
+        let oy = 23.0 * k
+        ZStack(alignment: .topLeading) {
+            backgroundView
+            PieceShape(pieces: [.d("M230,0 L300,0 L260,110 L190,110 Z")]).fill(.white.opacity(0.06))
+            PieceShape(pieces: [.rect(0, 138, 320, 22)]).fill(Mock.floor)
+
+            ZStack(alignment: .topLeading) {
+                if mode == "sleep" {
+                    sleepLayer(s)
+                } else if mode == "walk" {
+                    walkLayer(s)
+                } else if mode == "hospital" {
+                    hospitalLayer(s)
+                } else {
+                    playLayer(s)
+                }
+            }
+            .offset(x: ox, y: oy)
+        }
+    }
+
+    @ViewBuilder
+    private var backgroundView: some View {
+        switch mode {
+        case "sleep":
+            LinearGradient(colors: [Color(red: 0.106, green: 0.133, blue: 0.204), Color(red: 0.071, green: 0.090, blue: 0.141)],
+                           startPoint: .top, endPoint: .bottom)
+        case "walk":
+            LinearGradient(colors: [Color(red: 0.118, green: 0.200, blue: 0.169), Color(red: 0.082, green: 0.141, blue: 0.118)],
+                           startPoint: .top, endPoint: .bottom)
+        default:
+            LinearGradient(colors: [Mock.roomB, Mock.roomA], startPoint: .top, endPoint: .bottom)
+        }
+    }
+
+    private func part(
+        _ name: String,
+        wx: CGFloat, wy: CGFloat,
+        w: CGFloat, h: CGFloat,
+        px: CGFloat, py: CGFloat,
+        rot: Double,
+        s: CGFloat,
+        darken: Bool = false
+    ) -> some View {
+        Image("cat_part_\(name)")
+            .resizable()
+            .frame(width: w * s, height: h * s)
+            .brightness(darken ? -0.10 : 0)
+            .opacity(darken ? 0.88 : 1.0)
+            .rotationEffect(.degrees(rot), anchor: UnitPoint(x: px, y: py))
+            .position(x: (wx + (0.5 - px) * w) * s, y: (wy + (0.5 - py) * h) * s)
+            .accessibilityHidden(true)
+    }
+
+    private func torso(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, s: CGFloat) -> some View {
+        Image("cat_part_torso")
+            .resizable()
+            .frame(width: w * s, height: h * s)
+            .position(x: (x + w * 0.5) * s, y: (y + h * 0.5) * s)
+            .accessibilityHidden(true)
+    }
+
+    private func playLayer(_ s: CGFloat) -> some View {
+        let tailRot = sin(t * 4.4) * 14.0
+        let wandRot = -6.0 + sin(t * 2.8) * 10.0
+        let armRaise = max(0.0, sin(t * 5.0))
+        let armRot = armRaise * 50.0
+        let bob = CGFloat(-abs(sin(t * 2.5)) * 2.2)
+        let headRot = sin(t * 2.5) * 4.0 - armRaise * 3.5
+        let ballSlide = CGFloat(sin(t * 2.5) * 8.0)
+        let ballSpin = sin(t * 2.5) * -35.0
+        return ZStack(alignment: .topLeading) {
+            part("wand", wx: 20, wy: 82, w: 64, h: 68, px: 0.14, py: 0.88, rot: wandRot, s: s)
+            part("leg_front", wx: 108, wy: 127 + bob, w: 17, h: 41, px: 0.50, py: 0.18, rot: 6.0, s: s, darken: true)
+            part("tail", wx: 184, wy: 122 + bob, w: 40, h: 52, px: 0.18, py: 0.88, rot: tailRot, s: s)
+            torso(x: 85, y: 96 + bob, w: 114, h: 60, s: s)
+            part("leg_hind", wx: 174, wy: 127 + bob, w: 25, h: 44, px: 0.50, py: 0.22, rot: -6.0, s: s)
+            part("leg_front", wx: 123, wy: 126 + bob, w: 18, h: 44, px: 0.50, py: 0.18, rot: armRot, s: s)
+            part("head", wx: 110, wy: 108 + bob, w: 100, h: 81, px: 0.52, py: 0.86, rot: headRot, s: s)
+            part("ball", wx: 62 + ballSlide, wy: 155, w: 42, h: 30, px: 0.42, py: 0.50, rot: ballSpin, s: s)
+        }
+    }
+
+    private func sleepLayer(_ s: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            Ellipse()
+                .fill(Color(red: 0.808, green: 0.886, blue: 0.980))
+                .overlay(Ellipse().stroke(Color(red: 0.651, green: 0.757, blue: 0.878), lineWidth: 1.5 * s))
+                .frame(width: 168 * s, height: 48 * s)
+                .position(x: 126 * s, y: 148 * s)
+            part("tail", wx: 178, wy: 138, w: 38, h: 50, px: 0.18, py: 0.88, rot: 72.0, s: s)
+            torso(x: 85, y: 100, w: 114, h: 60, s: s)
+            part("leg_front", wx: 128, wy: 146, w: 16, h: 36, px: 0.50, py: 0.18, rot: 84.0, s: s, darken: true)
+            part("leg_front", wx: 142, wy: 148, w: 16, h: 36, px: 0.50, py: 0.18, rot: 86.0, s: s)
+            part("head_sleep", wx: 108, wy: 123, w: 100, h: 81, px: 0.52, py: 0.86, rot: -2.0, s: s)
+            Text("Z")
+                .font(.system(size: 16 * s, weight: .bold))
+                .foregroundStyle(Color(red: 0.42, green: 0.49, blue: 1.0))
+                .position(x: 170 * s, y: 52 * s)
+        }
+    }
+
+    private func walkLayer(_ s: CGFloat) -> some View {
+        let phase = t * 7.2
+        let swing = sin(phase) * 24.0
+        let bob = CGFloat(-abs(sin(phase)) * 4.5)
+        let tailRot = -6.0 + sin(phase * 0.8) * 12.0
+        let bfx = CGFloat(44.0 + sin(t * 2.8) * 6.0)
+        let bfy = CGFloat(44.0 + cos(t * 3.6) * 7.0)
+        return ZStack(alignment: .topLeading) {
+            part("leg_front", wx: 104, wy: 127 + bob, w: 17, h: 42, px: 0.50, py: 0.18, rot: swing, s: s, darken: true)
+            part("leg_hind", wx: 158, wy: 125 + bob, w: 24, h: 43, px: 0.50, py: 0.22, rot: -swing, s: s, darken: true)
+            part("tail", wx: 184, wy: 114 + bob, w: 38, h: 50, px: 0.18, py: 0.88, rot: tailRot, s: s)
+            torso(x: 85, y: 92 + bob, w: 114, h: 60, s: s)
+            Circle()
+                .fill(Color(red: 1.0, green: 0.76, blue: 0.20))
+                .frame(width: 11 * s, height: 11 * s)
+                .position(x: 101 * s, y: (128 + bob) * s)
+            part("leg_front", wx: 124, wy: 127 + bob, w: 18, h: 44, px: 0.50, py: 0.18, rot: -swing, s: s)
+            part("leg_hind", wx: 174, wy: 126 + bob, w: 25, h: 44, px: 0.50, py: 0.22, rot: swing, s: s)
+            part("head", wx: 109, wy: 103 + bob * 0.85, w: 100, h: 81, px: 0.52, py: 0.86, rot: sin(phase) * 3.5, s: s)
+            Image("cat_part_butterfly")
+                .resizable()
+                .frame(width: 36 * s, height: 36 * s)
+                .position(x: bfx * s, y: bfy * s)
+                .accessibilityHidden(true)
+        }
+    }
+
+    private func hospitalLayer(_ s: CGFloat) -> some View {
+        let headRot = sin(t * 1.9) * 3.8
+        let tailRot = -8.0 + sin(t * 2.2) * 5.0
+        return ZStack(alignment: .topLeading) {
+            Image("cat_part_medkit")
+                .resizable()
+                .frame(width: 44 * s, height: 52 * s)
+                .position(x: 48 * s, y: 144 * s)
+                .accessibilityHidden(true)
+            Ellipse()
+                .fill(Color(red: 0.796, green: 0.902, blue: 1.0).opacity(0.22))
+                .overlay(Ellipse().stroke(Color(red: 0.349, green: 0.647, blue: 1.0).opacity(0.85), lineWidth: 1.8 * s))
+                .frame(width: 112 * s, height: 82 * s)
+                .position(x: 110 * s, y: 75 * s)
+            part("leg_front", wx: 110, wy: 128, w: 17, h: 41, px: 0.50, py: 0.18, rot: 4.0, s: s, darken: true)
+            part("tail", wx: 184, wy: 124, w: 38, h: 50, px: 0.18, py: 0.88, rot: tailRot, s: s)
+            torso(x: 87, y: 98, w: 112, h: 59, s: s)
+            part("leg_hind", wx: 174, wy: 128, w: 25, h: 44, px: 0.50, py: 0.22, rot: -6.0, s: s)
+            part("leg_front", wx: 125, wy: 127, w: 18, h: 44, px: 0.50, py: 0.18, rot: -4.0, s: s)
+            part("head", wx: 112, wy: 109, w: 100, h: 81, px: 0.52, py: 0.86, rot: headRot, s: s)
+            Image("cat_part_heart")
+                .resizable()
+                .frame(width: 24 * s, height: 22 * s)
+                .position(x: 186 * s, y: 42 * s)
+                .accessibilityHidden(true)
+        }
     }
 }

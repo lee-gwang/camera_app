@@ -214,8 +214,10 @@ private class FloatingCatView(
     }
 
     override fun onDraw(canvas: Canvas) {
+        CatSceneRenderer.ensurePartsLoaded(context)
+        val st = CatStatusStore.state.value
         val s = width / CatSceneRenderer.OVERLAY_WIDTH
-        val mode = CatSceneRenderer.modeOf(CatStatusStore.state.value.animMode)
+        val mode = CatSceneRenderer.modeOf(st.animMode)
         canvas.save()
         canvas.scale(s, s)
         CatSceneRenderer.drawCharacterOnly(
@@ -223,6 +225,7 @@ private class FloatingCatView(
             paint,
             elapsedMs = SystemClock.elapsedRealtime() - startedAt,
             mode = mode,
+            skin = st.catSkin,
         )
         canvas.restore()
     }

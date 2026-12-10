@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'firebase_options.dart';
 import 'home/home_store.dart';
+import 'native/native_bridge.dart';
 import 'pairing/pair_info.dart';
 import 'pairing/pairing_store.dart';
 import 'rtc/rtc.dart';
@@ -14,6 +15,7 @@ import 'ui/camera_screen.dart';
 import 'ui/common.dart';
 import 'ui/record_screen.dart';
 import 'ui/settings_screen.dart';
+import 'ui/skin_screen.dart';
 import 'ui/toss_design.dart';
 import 'ui/viewer_screen.dart';
 import 'usage/usage_log.dart';
@@ -28,6 +30,7 @@ Future<void> main() async {
   }
   await Rtc.init();
   await PairingStore.instance.load();
+  unawaited(NativeBridge.setCatSkin(PairingStore.instance.catSkin));
   unawaited(UsageLog.ensureSignedIn());
   if (PairingStore.instance.role == DeviceRole.viewer) _startHome();
   runApp(const CatCamApp());
@@ -130,9 +133,10 @@ class _ViewerShellState extends State<ViewerShell> {
         children: [
           ViewerScreen(
             onOpenRecord: () => setState(() => _tab = 1),
-            onOpenSettings: () => setState(() => _tab = 3),
+            onOpenSettings: () => setState(() => _tab = 4),
           ),
           const RecordScreen(),
+          const SkinScreen(),
           const AchievementScreen(),
           SettingsScreen(onChangeRole: widget.onChangeRole),
         ],

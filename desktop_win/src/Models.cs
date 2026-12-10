@@ -14,6 +14,26 @@ namespace CatCamDesktop
         Hospital
     }
 
+    public enum CatSkin
+    {
+        Classic,
+        NanoBanana
+    }
+
+    public static class CatSkinHelper
+    {
+        public static CatSkin Parse(string raw)
+        {
+            if (string.Equals(raw, "classic", StringComparison.OrdinalIgnoreCase)) return CatSkin.Classic;
+            return CatSkin.NanoBanana;
+        }
+
+        public static string Key(CatSkin skin)
+        {
+            return skin == CatSkin.Classic ? "classic" : "nanobanana";
+        }
+    }
+
     public static class CatStatusHelper
     {
         public static CatAnimMode FromPetStatus(string statusKey)
@@ -266,6 +286,7 @@ namespace CatCamDesktop
         public bool Topmost { get; set; }
         public bool AutoStart { get; set; }
         public string ManualMode { get; set; }
+        public string CatSkin { get; set; }
         public List<string> LocalCameraUris { get; set; }
 
         public AppConfig()
@@ -278,6 +299,7 @@ namespace CatCamDesktop
             Topmost = true;
             AutoStart = false;
             ManualMode = "play";
+            CatSkin = "nanobanana";
             LocalCameraUris = new List<string>();
         }
     }
