@@ -21,7 +21,7 @@ namespace CatCamDesktop
         private static readonly Dictionary<string, BitmapSource> Parts = new Dictionary<string, BitmapSource>();
         private static bool _loaded;
 
-        private static readonly Color OutlineColor = Color.FromRgb(0x4A, 0x2C, 0x16);
+        private static readonly Color OutlineColor = Color.FromRgb(0x3B, 0x2D, 0x24);
         private static readonly Brush ShadowBrush = FreezeBrush(Color.FromArgb(40, 25, 31, 40));
         private static readonly Brush HoverGlowBrush = FreezeBrush(Color.FromArgb(24, 0x31, 0x82, 0xF6));
         private static readonly Brush DarkLimbTint = FreezeBrush(Color.FromArgb(52, 0x3B, 0x1E, 0x0A));
@@ -138,39 +138,39 @@ namespace CatCamDesktop
 
         private void DrawPlayRig(DrawingContext dc, double t)
         {
-            double tailRot = Math.Sin(t * 4.4) * 13.0;
+            double tailRot = Math.Sin(t * 4.4) * 14.0;
             double wandRot = -6.0 + Math.Sin(t * 2.8) * 10.0;
             double armRaise = Math.Max(0, Math.Sin(t * 5.0));
-            double armRot = armRaise * 48.0; // 앞발을 위로 들어 공 톡 건드림
+            double armRot = armRaise * 50.0; // 앞발을 위로 들어 공 톡 건드림
             double bodyBob = -Math.Abs(Math.Sin(t * 2.5)) * 2.2;
             double headRot = Math.Sin(t * 2.5) * 4.0 - armRaise * 3.5;
             double ballSlide = Math.Sin(t * 2.5) * 8.0;
             double ballSpin = Math.Sin(t * 2.5) * -35.0;
 
             // 바닥 그림자
-            dc.DrawEllipse(ShadowBrush, null, new Point(142, 169), 54, 8.5);
-            dc.DrawEllipse(ShadowBrush, null, new Point(62 + ballSlide, 170), 20, 5.5);
+            dc.DrawEllipse(ShadowBrush, null, new Point(144, 168), 58, 8.5);
+            dc.DrawEllipse(ShadowBrush, null, new Point(62 + ballSlide, 169), 20, 5.5);
 
-            // 왼쪽 위 낚싯대 장난감 (손잡이가 아래왼쪽, 깃털이 위쪽에서 살랑)
+            // 왼쪽 위 낚싯대 장난감
             DrawPartPivoted(dc, "wand", 20, 82, 64, 68, 0.14, 0.88, wandRot);
 
             // 뒤쪽 왼앞발 (살짝 어둡게 지탱)
-            DrawPartPivoted(dc, "leg_front", 112, 127 + bodyBob, 21, 42, 0.48, 0.18, 6.0, darken: true);
+            DrawPartPivoted(dc, "leg_front", 110, 126 + bodyBob, 25, 39, 0.50, 0.18, 6.0, darken: true);
 
-            // 뒤쪽 꼬리 (몸통 엉덩이 안쪽 깊숙이 연결)
-            DrawPartPivoted(dc, "tail", 174, 126 + bodyBob, 48, 55, 0.16, 0.86, tailRot);
+            // 뒤쪽 꼬리 (엉덩이 깊숙이 연결)
+            DrawPartPivoted(dc, "tail", 184, 122 + bodyBob, 35, 58, 0.16, 0.90, tailRot);
 
-            // 몸통 (호흡)
-            DrawTorso(dc, 90, 92 + bodyBob, 102, 69, 1.0, 1.0);
+            // 수묵·웹툰 식빵 몸통 (밑동 없이 매끈!)
+            DrawTorso(dc, 86, 94 + bodyBob, 112, 64, 1.0, 1.0);
 
             // 오른쪽 뒷다리 (앉은 자세)
-            DrawPartPivoted(dc, "leg_hind", 168, 130 + bodyBob, 26, 44, 0.50, 0.22, -6.0);
-
-            // 머리 (목을 살짝 깊게 내려서 절단면 완전히 덮음)
-            DrawPartPivoted(dc, "head", 112, 104 + bodyBob, 102, 84, 0.54, 0.84, headRot);
+            DrawPartPivoted(dc, "leg_hind", 174, 127 + bodyBob, 28, 44, 0.50, 0.22, -6.0);
 
             // 오른쪽 앞발 (털실 공 톡톡 치기!)
-            DrawPartPivoted(dc, "leg_front", 125, 127 + bodyBob, 22, 44, 0.48, 0.18, armRot);
+            DrawPartPivoted(dc, "leg_front", 123, 126 + bodyBob, 27, 42, 0.50, 0.18, armRot);
+
+            // 머리 (목 위를 덮어 자연스럽게 얹힘)
+            DrawPartPivoted(dc, "head", 112, 108 + bodyBob, 104, 80, 0.52, 0.85, headRot);
 
             // 앞발 앞 굴러가는 파란 털실 공
             DrawPartPivoted(dc, "ball", 62 + ballSlide, 155, 42, 30, 0.42, 0.50, ballSpin);
@@ -184,39 +184,39 @@ namespace CatCamDesktop
             double sx = 1.0 + breath * 0.024;
             double sy = 1.0 - breath * 0.028;
             double headNod = -3.0 + breath * 2.2;
-            double tailRot = 68.0 + Math.Sin(t * 1.4) * 4.5;
+            double tailRot = 72.0 + Math.Sin(t * 1.4) * 4.5;
 
-            // 바닥 그림자 + 폭신한 하늘색 쿠션 (갈색 외곽선으로 파츠와 통일)
-            dc.DrawEllipse(ShadowBrush, null, new Point(124, 169), 86, 11);
-            dc.DrawEllipse(CushionFill, BrownOutline22, new Point(124, 148), 82, 24);
-            dc.DrawEllipse(CushionTopFill, null, new Point(124, 143), 72, 16);
-            dc.DrawGeometry(null, CushionCreasePen, Geometry.Parse("M82,150 Q124,162 166,150"));
+            // 바닥 그림자 + 폭신한 하늘색 쿠션
+            dc.DrawEllipse(ShadowBrush, null, new Point(126, 169), 88, 11);
+            dc.DrawEllipse(CushionFill, BrownOutline22, new Point(126, 148), 84, 24);
+            dc.DrawEllipse(CushionTopFill, null, new Point(126, 143), 74, 16);
+            dc.DrawGeometry(null, CushionCreasePen, Geometry.Parse("M84,150 Q126,162 168,150"));
 
-            // 쿠션 위 꼬리 (몸통 엉덩이 깊숙이 숨기고 쿠션 위로 감싸기)
-            DrawPartPivoted(dc, "tail", 166, 138, 46, 52, 0.16, 0.86, tailRot);
+            // 쿠션 위 꼬리 감싸기
+            DrawPartPivoted(dc, "tail", 178, 138, 34, 56, 0.16, 0.90, tailRot);
 
-            // 숨쉬는 몸통
-            DrawTorso(dc, 90, 97, 102, 68, sx, sy);
+            // 숨쉬는 식빵 몸통
+            DrawTorso(dc, 86, 98, 112, 64, sx, sy);
 
-            // 가슴 안쪽에 쏙 숨긴 앞발 2개 (어깨는 턱/가슴 아래로 숨기고 하얀 앞발만 앞으로 쏙)
-            DrawPartPivoted(dc, "leg_front", 122, 145, 20, 38, 0.48, 0.18, 80.0, darken: true);
-            DrawPartPivoted(dc, "leg_front", 136, 147, 20, 38, 0.48, 0.18, 84.0);
+            // 가슴 안쪽 하얀 앞발 끝만 쏙
+            DrawPartPivoted(dc, "leg_front", 120, 146, 24, 37, 0.50, 0.18, 82.0, darken: true);
+            DrawPartPivoted(dc, "leg_front", 134, 148, 24, 37, 0.50, 0.18, 86.0);
 
-            // 엎드려 자는 머리 (목을 깊게 덮어 자연스럽게 얹힘)
+            // 엎드려 자는 머리
             double hx = 108;
             double hy = 123 - breath * 1.6;
-            DrawPartPivoted(dc, "head_sleep", hx, hy, 102, 84, 0.54, 0.84, headNod);
+            DrawPartPivoted(dc, "head_sleep", hx, hy, 104, 80, 0.52, 0.85, headNod);
 
             // 코 옆 커지는 코방울
             double bubR = 4.2 + breath * 4.2;
-            double bx = hx - 22 - breath * 2.0;
+            double bx = hx - 20 - breath * 2.0;
             double by = hy - 14 - breath * 1.5;
             dc.DrawEllipse(BubbleFill, BubbleStroke, new Point(bx, by), bubR, bubR);
             dc.DrawEllipse(WhiteBrush, null, new Point(bx - bubR * 0.3, by - bubR * 0.3), 1.4, 1.4);
 
             // 떠다니는 Zzz
-            DrawFloatingZ(dc, 162, 54, t, 0.0, 17);
-            DrawFloatingZ(dc, 182, 36, t, 0.5, 13);
+            DrawFloatingZ(dc, 164, 54, t, 0.0, 17);
+            DrawFloatingZ(dc, 184, 36, t, 0.5, 13);
         }
 
         // ---------------- 3. 산책 중인 치즈 (4다리 진짜 교차 보행 + 꼬리 흔들기 + 민트 하네스 + 나비) ----------------
@@ -227,34 +227,34 @@ namespace CatCamDesktop
             double swing = Math.Sin(phase) * 24.0;
             double bob = -Math.Abs(Math.Sin(phase)) * 4.5;
             double tilt = Math.Cos(phase) * 2.2;
-            double tailRot = -8.0 + Math.Sin(phase * 0.8) * 11.0;
+            double tailRot = -6.0 + Math.Sin(phase * 0.8) * 12.0;
 
-            dc.DrawEllipse(ShadowBrush, null, new Point(136, 169), 58, 8.5);
+            dc.DrawEllipse(ShadowBrush, null, new Point(140, 169), 60, 8.5);
 
             // 바닥 스쳐 지나가는 나뭇잎
             long ms = (long)(t * 1000.0);
             DrawLeaf(dc, 62 + ((ms / 15) % 140), 167, 5.0, 2.2, Leaf1, -15);
             DrawLeaf(dc, 62 + (((ms + 1100) / 15) % 140), 170, 4.2, 2.0, Leaf2, 14);
 
-            // 뒤쪽 다리 2개 (반대 위상 + 살짝 어둡게 깊이감)
-            DrawPartPivoted(dc, "leg_front", 104, 128 + bob, 22, 44, 0.48, 0.18, swing, darken: true);
-            DrawPartPivoted(dc, "leg_hind", 154, 126 + bob, 25, 44, 0.50, 0.22, -swing, darken: true);
+            // 뒤쪽 다리 2개
+            DrawPartPivoted(dc, "leg_front", 104, 127 + bob, 26, 41, 0.50, 0.18, swing, darken: true);
+            DrawPartPivoted(dc, "leg_hind", 158, 125 + bob, 27, 43, 0.50, 0.22, -swing, darken: true);
 
-            // 씩씩하게 올라간 꼬리 (몸통 엉덩이 깊숙이)
-            DrawPartPivoted(dc, "tail", 174, 117 + bob, 48, 54, 0.16, 0.86, tailRot);
+            // 꼬리
+            DrawPartPivoted(dc, "tail", 184, 114 + bob, 34, 56, 0.16, 0.90, tailRot);
 
             // 걷는 몸통 + 민트 하네스·금방울
-            dc.PushTransform(new RotateTransform(tilt, 140, 126 + bob));
-            DrawTorso(dc, 90, 88 + bob, 102, 68, 1.0, 1.0);
-            DrawWalkHarness(dc, 90, 88 + bob);
+            dc.PushTransform(new RotateTransform(tilt, 142, 124 + bob));
+            DrawTorso(dc, 86, 89 + bob, 112, 64, 1.0, 1.0);
+            DrawWalkHarness(dc, 86, 89 + bob);
             dc.Pop();
 
-            // 앞쪽 다리 2개 (앞발 ↔ 뒷발 자연스럽게 교차 스윙!)
-            DrawPartPivoted(dc, "leg_front", 124, 128 + bob, 22, 44, 0.48, 0.18, -swing);
-            DrawPartPivoted(dc, "leg_hind", 168, 128 + bob, 26, 44, 0.50, 0.22, swing);
+            // 앞쪽 다리 2개 (앞발 ↔ 뒷발 교차 스윙!)
+            DrawPartPivoted(dc, "leg_front", 124, 127 + bob, 27, 42, 0.50, 0.18, -swing);
+            DrawPartPivoted(dc, "leg_hind", 174, 126 + bob, 28, 44, 0.50, 0.22, swing);
 
-            // 리드미컬하게 까딱이는 머리 (목 절단면 완전히 덮음)
-            DrawPartPivoted(dc, "head", 110, 100 + bob * 0.85, 102, 84, 0.54, 0.84, Math.Sin(phase) * 3.5);
+            // 리드미컬하게 까딱이는 머리
+            DrawPartPivoted(dc, "head", 110, 102 + bob * 0.85, 104, 80, 0.52, 0.85, Math.Sin(phase) * 3.5);
 
             // 왼쪽 위 날개 팔랑이며 날아다니는 나비
             double bfx = 44 + Math.Sin(t * 2.8) * 6.0;
@@ -277,62 +277,62 @@ namespace CatCamDesktop
         {
             double breath = (Math.Sin(t * 2.2) + 1.0) * 0.5;
             double headRot = Math.Sin(t * 1.9) * 3.8;
-            double tailRot = -10.0 + Math.Sin(t * 2.2) * 5.0;
+            double tailRot = -8.0 + Math.Sin(t * 2.2) * 5.0;
             double heartScale = 0.90 + 0.14 * Math.Sin(t * 4.5);
             double heartBob = Math.Sin(t * 2.4) * 3.5;
 
-            dc.DrawEllipse(ShadowBrush, null, new Point(142, 168), 54, 8.5);
+            dc.DrawEllipse(ShadowBrush, null, new Point(144, 168), 58, 8.5);
             dc.DrawEllipse(ShadowBrush, null, new Point(48, 166), 24, 6);
 
             // 왼쪽 구급상자
             BitmapSource med = GetPart("medkit");
             if (med != null)
             {
-                dc.DrawImage(med, new Rect(26, 118, 46, 51));
+                dc.DrawImage(med, new Rect(26, 118, 44, 52));
             }
 
             // 넥카라 뒤쪽 반투명 원뿔 (머리와 같은 목 피벗/각도로 회전!)
             double headPx = 114;
-            double headPy = 107;
+            double headPy = 109;
             dc.PushTransform(new RotateTransform(headRot, headPx, headPy));
-            dc.DrawEllipse(ConeBackFill, ConeRimPen, new Point(headPx - 4, headPy - 36), 54, 42);
+            dc.DrawEllipse(ConeBackFill, ConeRimPen, new Point(headPx - 2, headPy - 34), 56, 41);
             dc.Pop();
 
             // 뒤쪽 왼앞발 & 꼬리 & 몸통 & 오른앞발/뒷다리
-            DrawPartPivoted(dc, "leg_front", 112, 129, 21, 42, 0.48, 0.18, 4.0, darken: true);
-            DrawPartPivoted(dc, "tail", 174, 126, 48, 54, 0.16, 0.86, tailRot);
-            DrawTorso(dc, 92, 94, 100, 68, 1.0 + breath * 0.012, 1.0 - breath * 0.014);
-            DrawPartPivoted(dc, "leg_hind", 168, 130, 26, 44, 0.50, 0.22, -6.0);
-            DrawPartPivoted(dc, "leg_front", 128, 129, 22, 43, 0.48, 0.18, -4.0);
+            DrawPartPivoted(dc, "leg_front", 112, 128, 25, 39, 0.50, 0.18, 4.0, darken: true);
+            DrawPartPivoted(dc, "tail", 184, 124, 34, 56, 0.16, 0.90, tailRot);
+            DrawTorso(dc, 88, 95, 110, 63, 1.0 + breath * 0.012, 1.0 - breath * 0.014);
+            DrawPartPivoted(dc, "leg_hind", 174, 128, 28, 44, 0.50, 0.22, -6.0);
+            DrawPartPivoted(dc, "leg_front", 125, 127, 27, 42, 0.50, 0.18, -4.0);
 
             // 머리 + 이마 반창고 + 앞쪽 넥카라 턱 테두리 (모두 함께 움직임!)
             dc.PushTransform(new RotateTransform(headRot, headPx, headPy));
-            DrawPartPivoted(dc, "head", headPx, headPy, 102, 84, 0.54, 0.84, 0);
+            DrawPartPivoted(dc, "head", headPx, headPy, 104, 80, 0.52, 0.85, 0);
 
             // 이마 반창고
-            dc.PushTransform(new RotateTransform(16, headPx + 14, headPy - 58));
-            dc.DrawRoundedRectangle(BandageFill, BrownOutline18, new Rect(headPx + 3, headPy - 64, 22, 10), 4, 4);
-            dc.DrawRoundedRectangle(BandageRed, null, new Rect(headPx + 12.5, headPy - 61.5, 3, 5), 1, 1);
-            dc.DrawRoundedRectangle(BandageRed, null, new Rect(headPx + 11.5, headPy - 60.5, 5, 3), 1, 1);
+            dc.PushTransform(new RotateTransform(16, headPx + 14, headPy - 56));
+            dc.DrawRoundedRectangle(BandageFill, BrownOutline18, new Rect(headPx + 3, headPy - 62, 22, 10), 4, 4);
+            dc.DrawRoundedRectangle(BandageRed, null, new Rect(headPx + 12.5, headPy - 59.5, 3, 5), 1, 1);
+            dc.DrawRoundedRectangle(BandageRed, null, new Rect(headPx + 11.5, headPy - 58.5, 5, 3), 1, 1);
             dc.Pop();
 
             // 앞쪽 반투명 넥카라 턱 테두리
             Geometry frontCollar = Geometry.Parse(string.Format(
                 CultureInfo.InvariantCulture,
                 "M{0},{1} C{2},{3} {4},{5} {6},{7} L{8},{9} C{10},{11} {12},{13} {14},{15} Z",
-                headPx - 52, headPy - 22,
+                headPx - 54, headPy - 20,
                 headPx - 36, headPy + 12,
-                headPx + 28, headPy + 12,
-                headPx + 44, headPy - 22,
-                headPx + 31, headPy - 14,
-                headPx + 18, headPy + 2,
-                headPx - 26, headPy + 2,
-                headPx - 39, headPy - 14));
+                headPx + 30, headPy + 12,
+                headPx + 48, headPy - 20,
+                headPx + 34, headPy - 12,
+                headPx + 20, headPy + 2,
+                headPx - 24, headPy + 2,
+                headPx - 38, headPy - 12));
             dc.DrawGeometry(ConeFrontFill, ConeRimPen, frontCollar);
             dc.Pop();
 
             // 오른쪽 위 두근두근 하트
-            DrawPartPivoted(dc, "heart", 184, 42 + heartBob, 24 * heartScale, 22 * heartScale, 0.5, 0.5, 0);
+            DrawPartPivoted(dc, "heart", 186, 42 + heartBob, 24 * heartScale, 22 * heartScale, 0.5, 0.5, 0);
         }
 
         // ---------------- 공통 파츠 배치 헬퍼 ----------------

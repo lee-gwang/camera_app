@@ -39,7 +39,7 @@ public static class SpritePartExtractor
                 byte b = buf[o], gr = buf[o + 1], r = buf[o + 2];
                 int minC = Math.Min(r, Math.Min(gr, b));
                 int maxC = Math.Max(r, Math.Max(gr, b));
-                if (minC >= 240 && (maxC - minC) <= 16)
+                if (minC >= 243 && (maxC - minC) <= 12)
                 {
                     isBg[idx] = true;
                     q.Enqueue(idx);
@@ -99,9 +99,13 @@ public static class SpritePartExtractor
                         double maxC = Math.Max(r, Math.Max(gr, b));
                         double cutoff = edge1[idx] ? 165.0 : 210.0;
                         double range = edge1[idx] ? 80.0 : 40.0;
-                        if (minC > cutoff && (maxC - minC) < 34)
+                        // 외곽선이 없는 열린 관절(주황색) 경계도 흰 배경과 맞닿아 밝아졌으면(minC > 190 또는 평균 밝기 > 215) 부드럽게 페더링
+                        bool neutralFringe = minC > cutoff && (maxC - minC) < 34;
+                        bool openJointFringe = edge1[idx] && ((r + gr + b) / 3.0 > 205.0 && minC > 140.0);
+                        if (neutralFringe || openJointFringe)
                         {
-                            double a = Math.Max(0.0, Math.Min(1.0, (245.0 - minC) / range));
+                            double metric = neutralFringe ? minC : ((r + gr + b) / 3.0);
+                            double a = Math.Max(0.0, Math.Min(1.0, (245.0 - metric) / (neutralFringe ? range : 50.0)));
                             if (a < 0.05) { buf[o] = 0; buf[o + 1] = 0; buf[o + 2] = 0; buf[o + 3] = 0; }
                             else
                             {
@@ -310,33 +314,8 @@ public static class SpritePartExtractor
 
     public static void CropCleanTorso(Bitmap sheet, int x0, int y0, int x1, int y1, string outPath, int maxDim)
     {
-        // 몸통 아래쪽 튀어나온 작은 앞다리 절단 그루터기를 크림색 가슴선으로 부드럽게 정리
+        // 이번 수묵·웹툰 몸통 시트는 아래쪽 밑동이 없어 원본 그대로 깔끔히 자른다.
         CropLargestComponentInBox(sheet, x0, y0, x1, y1, outPath, maxDim, 3);
-        using (var src = new Bitmap(outPath))
-        using (var clean = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb))
-        using (var g = Graphics.FromImage(clean))
-        {
-            g.DrawImage(src, 0, 0, src.Width, src.Height);
-            int w = clean.Width, h = clean.Height;
-            // 하단 앞쪽 (x: 0.24~0.50, y > 0.85*h)의 작은 원통 다리 밑동 제거 후 아랫배 곡선으로 이어줌
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            using (var fillBr = new SolidBrush(Color.FromArgb(255, 250, 224, 190)))
-            using (var pen = new Pen(Color.FromArgb(255, 74, 44, 22), 2.8f))
-            {
-                for (int y = (int)(h * 0.87); y < h; y++)
-                    for (int x = (int)(w * 0.24); x < (int)(w * 0.50); x++)
-                        clean.SetPixel(x, y, Color.Transparent);
-
-                g.DrawBezier(pen,
-                    new PointF(w * 0.23f, h * 0.855f),
-                    new PointF(w * 0.32f, h * 0.885f),
-                    new PointF(w * 0.42f, h * 0.875f),
-                    new PointF(w * 0.51f, h * 0.855f));
-            }
-            clean.Save(outPath + ".tmp", ImageFormat.Png);
-        }
-        System.IO.File.Delete(outPath);
-        System.IO.File.Move(outPath + ".tmp", outPath);
     }
 
     private static int Clamp(double v) { return v < 0 ? 0 : (v > 255 ? 255 : (int)Math.Round(v)); }
@@ -349,20 +328,22 @@ $brain = 'C:\Users\lcan0\.gemini\antigravity\brain\935bad7e-6c03-4405-add7-d746c
 $outDir = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'parts'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-$bodySheet = [SpritePartExtractor]::RemoveWhiteBgAndClean((Join-Path $brain 'cat_modular_spritesheet_v2_1796912734379.jpg'))
+$bodySheet = [SpritePartExtractor]::RemoveWhiteBgAndClean((Join-Path $brain 'cat_modular_sprite_sheet_1796914293553.jpg'))
 $bw = $bodySheet.Width
 $bh = $bodySheet.Height
-$midY = [int]($bh * 0.49)
+$midY = [int]($bh * 0.48)
 $c1 = [int]($bw * 0.37)
-$c2 = [int]($bw * 0.69)
+$c2 = [int]($bw * 0.72)
+$r1c1 = [int]($bw * 0.48)
+$r1c2 = [int]($bw * 0.72)
 
 # bridgeDist=6 이므로 머리의 수염(1~2px 간격)도 모두 같은 연결 요소로 안전하게 포함됨
 [SpritePartExtractor]::CropLargestComponentInBox($bodySheet, 0, 0, $c1, $midY, (Join-Path $outDir 'head.png'), 280, 6)
 [SpritePartExtractor]::CropLargestComponentInBox($bodySheet, $c1, 0, $c2, $midY, (Join-Path $outDir 'head_sleep.png'), 280, 6)
 [SpritePartExtractor]::CropLargestComponentInBox($bodySheet, $c2, 0, $bw, $midY, (Join-Path $outDir 'tail.png'), 240, 3)
-[SpritePartExtractor]::CropCleanTorso($bodySheet, 0, $midY, $c1, $bh, (Join-Path $outDir 'torso.png'), 280)
-[SpritePartExtractor]::CropLargestComponentInBox($bodySheet, $c1, $midY, $c2, $bh, (Join-Path $outDir 'leg_front.png'), 190, 3)
-[SpritePartExtractor]::CropLargestComponentInBox($bodySheet, $c2, $midY, $bw, $bh, (Join-Path $outDir 'leg_hind.png'), 190, 3)
+[SpritePartExtractor]::CropCleanTorso($bodySheet, 0, $midY, $r1c1, $bh, (Join-Path $outDir 'torso.png'), 300)
+[SpritePartExtractor]::CropLargestComponentInBox($bodySheet, $r1c1, $midY, $r1c2, $bh, (Join-Path $outDir 'leg_front.png'), 190, 3)
+[SpritePartExtractor]::CropLargestComponentInBox($bodySheet, $r1c2, $midY, $bw, $bh, (Join-Path $outDir 'leg_hind.png'), 190, 3)
 $bodySheet.Dispose()
 
 $playBmp = [SpritePartExtractor]::RemoveWhiteBgAndClean((Join-Path $brain 'raw_play_1796912126361.jpg'))
