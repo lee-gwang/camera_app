@@ -73,29 +73,74 @@ object CatSceneRenderer {
 
     private const val NANO_W = 240f
     private const val NANO_H = 190f
-    private val PART_NAMES = listOf(
+    private val BODY_PART_NAMES = setOf(
         "head", "head_sleep", "torso", "tail", "leg_front", "leg_hind",
+    )
+    private val PROP_PART_NAMES = listOf(
         "wand", "ball", "butterfly", "medkit", "heart",
     )
     private val partsCache = ConcurrentHashMap<String, Bitmap>()
+    private val loadedBreeds = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var appAssetManager: android.content.res.AssetManager? = null
     @Volatile private var partsLoaded = false
+    @Volatile private var activeNanoBreed = "cheese_tabby"
 
-    fun ensurePartsLoaded(context: Context) {
-        if (partsLoaded) return
-        synchronized(this) {
-            if (partsLoaded) return
-            val am = context.applicationContext.assets
-            for (name in PART_NAMES) {
-                runCatching {
-                    am.open("flutter_assets/assets/cat_parts/$name.png").use { stream ->
-                        BitmapFactory.decodeStream(stream)?.let { partsCache[name] = it }
+    fun ensurePartsLoaded(context: Context, breed: String = "cheese_tabby") {
+        val am = context.applicationContext.assets
+        appAssetManager = am
+        if (!partsLoaded) {
+            synchronized(this) {
+                if (!partsLoaded) {
+                    for (name in PROP_PART_NAMES) {
+                        loadAssetBitmap(am, name, "flutter_assets/assets/cat_parts/$name.png")
+                    }
+                    ensureBreedLoadedLocked(am, "cheese_tabby")
+                    if (partsCache.containsKey("cheese_tabby/torso") || partsCache.containsKey("torso")) {
+                        partsLoaded = true
                     }
                 }
             }
-            if (partsCache.containsKey("torso")) {
-                partsLoaded = true
+        }
+        ensureBreedLoaded(breed)
+    }
+
+    private fun ensureBreedLoaded(breed: String) {
+        val b = breed.ifBlank { "cheese_tabby" }
+        if (loadedBreeds.contains(b)) return
+        val am = appAssetManager ?: return
+        synchronized(this) {
+            ensureBreedLoadedLocked(am, b)
+        }
+    }
+
+    private fun ensureBreedLoadedLocked(am: android.content.res.AssetManager, breed: String) {
+        if (!loadedBreeds.add(breed)) return
+        for (name in BODY_PART_NAMES) {
+            loadAssetBitmap(am, "$breed/$name", "flutter_assets/assets/cat_parts/$breed/$name.png")
+        }
+    }
+
+    private fun loadAssetBitmap(am: android.content.res.AssetManager, key: String, path: String) {
+        runCatching {
+            am.open(path).use { stream ->
+                BitmapFactory.decodeStream(stream)?.let { partsCache[key] = it }
             }
         }
+    }
+
+    private fun getNanoPart(name: String): Bitmap? {
+        if (name in BODY_PART_NAMES) {
+            return partsCache["$activeNanoBreed/$name"]
+                ?: partsCache["cheese_tabby/$name"]
+                ?: partsCache[name]
+        }
+        return partsCache[name]
+    }
+
+    private fun hasNanoParts(breed: String): Boolean {
+        ensureBreedLoaded(breed)
+        val b = breed.ifBlank { "cheese_tabby" }
+        return partsCache["$b/torso"] != null || partsCache["cheese_tabby/torso"] != null || partsCache["torso"] != null
     }
 
     fun renderCatFrame(
@@ -147,11 +192,11 @@ object CatSceneRenderer {
         p.color = INK
         c.drawRect(0f, 138f, w, h, p)
 
-        if (skin == "nanobanana" && partsCache["torso"] != null) {
+        if (skin == "nanobanana" && hasNanoParts(breed)) {
             c.save()
             c.translate(69.6f, 23.0f)
             c.scale(0.72f, 0.72f)
-            drawNanoActor(c, elapsedMs, mode)
+            drawNanoActor(c, elapsedMs, mode, breed)
             c.restore()
         } else {
             VectorCatRenderer.drawActor(c, p, elapsedMs, mode, breed, overlayOnly = false)
@@ -209,12 +254,12 @@ object CatSceneRenderer {
     ) {
         p.reset()
         p.isAntiAlias = true
-        if (skin == "nanobanana" && partsCache["torso"] != null) {
+        if (skin == "nanobanana" && hasNanoParts(breed)) {
             val s = min(OVERLAY_WIDTH / NANO_W, OVERLAY_HEIGHT / NANO_H)
             c.save()
             c.translate((OVERLAY_WIDTH - NANO_W * s) / 2f, (OVERLAY_HEIGHT - NANO_H * s) / 2f)
             c.scale(s, s)
-            drawNanoActor(c, elapsedMs, mode)
+            drawNanoActor(c, elapsedMs, mode, breed)
             c.restore()
             return
         }
@@ -232,7 +277,9 @@ object CatSceneRenderer {
         colorFilter = PorterDuffColorFilter(0x346B3A0A, PorterDuff.Mode.SRC_ATOP)
     }
 
-    private fun drawNanoActor(c: Canvas, elapsedMs: Long, mode: Mode) {
+    private fun drawNanoActor(c: Canvas, elapsedMs: Long, mode: Mode, breed: String = "cheese_tabby") {
+        activeNanoBreed = breed.ifBlank { "cheese_tabby" }
+        ensureBreedLoaded(activeNanoBreed)
         val t = elapsedMs / 1000f
         when (mode) {
             Mode.SLEEP -> drawNanoSleep(c, t)
@@ -258,7 +305,7 @@ object CatSceneRenderer {
         rotDeg: Float,
         darken: Boolean = false,
     ) {
-        val bmp = partsCache[name] ?: return
+        val bmp = getNanoPart(name) ?: return
         val px = drawW * pivotNormX
         val py = drawH * pivotNormY
         c.save()
@@ -270,7 +317,7 @@ object CatSceneRenderer {
     }
 
     private fun drawNanoTorso(c: Canvas, x: Float, y: Float, w: Float, h: Float, sx: Float, sy: Float) {
-        val bmp = partsCache["torso"] ?: return
+        val bmp = getNanoPart("torso") ?: return
         c.save()
         c.translate(x + w * 0.5f, y + h)
         c.scale(sx, sy)

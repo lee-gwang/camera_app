@@ -105,7 +105,7 @@ final class FloatingCat: NSObject {
     private func rebuildFrames() {
         let activeMode = resolvedAnimMode
         if skin == "nanobanana" {
-            let key = "\(skin)_\(activeMode)"
+            let key = "\(skin)_\(breed)_\(activeMode)"
             if let cached = nanoCache[key], !cached.isEmpty {
                 frames = cached
             } else {
@@ -212,21 +212,51 @@ final class FloatingCat: NSObject {
         return pb
     }
 
-    private static let nanoParts: [String: CGImage] = {
-        let names = ["head", "head_sleep", "torso", "tail", "leg_front", "leg_hind", "wand", "ball", "butterfly", "medkit", "heart"]
-        var dict: [String: CGImage] = [:]
-        for n in names {
-            let key = FlutterDartProject.lookupKey(forAsset: "assets/cat_parts/\(n).png")
-            if let path = Bundle.main.path(forResource: key, ofType: nil),
-               let img = UIImage(contentsOfFile: path)?.cgImage {
-                dict[n] = img
+    private static let nanoBodyPartNames: Set<String> = ["head", "head_sleep", "torso", "tail", "leg_front", "leg_hind"]
+    private static var nanoPartsCache: [String: CGImage] = [:]
+    private static var loadedNanoBreeds: Set<String> = []
+    private static var propsLoaded = false
+    private static var activeNanoBreed = "cheese_tabby"
+
+    private static func ensureNanoParts(breed: String) {
+        if !propsLoaded {
+            propsLoaded = true
+            for n in ["wand", "ball", "butterfly", "medkit", "heart", "head", "head_sleep", "torso", "tail", "leg_front", "leg_hind"] {
+                let key = FlutterDartProject.lookupKey(forAsset: "assets/cat_parts/\(n).png")
+                if let path = Bundle.main.path(forResource: key, ofType: nil),
+                   let img = UIImage(contentsOfFile: path)?.cgImage {
+                    nanoPartsCache[n] = img
+                }
             }
         }
-        return dict
-    }()
+        let b = breed.isEmpty ? "cheese_tabby" : breed
+        if !loadedNanoBreeds.contains(b) {
+            loadedNanoBreeds.insert(b)
+            for n in nanoBodyPartNames {
+                let key = FlutterDartProject.lookupKey(forAsset: "assets/cat_parts/\(b)/\(n).png")
+                if let path = Bundle.main.path(forResource: key, ofType: nil),
+                   let img = UIImage(contentsOfFile: path)?.cgImage {
+                    nanoPartsCache["\(b)/\(n)"] = img
+                }
+            }
+        }
+    }
+
+    private static func getNanoPart(_ name: String) -> CGImage? {
+        if nanoBodyPartNames.contains(name) {
+            return nanoPartsCache["\(activeNanoBreed)/\(name)"]
+                ?? nanoPartsCache["cheese_tabby/\(name)"]
+                ?? nanoPartsCache[name]
+        }
+        return nanoPartsCache[name]
+    }
 
     private static func buildNanoFrames(mode: String, skin: String, breed: String) -> [CVPixelBuffer] {
-        if skin == "nanobanana" && nanoParts["torso"] == nil { return [] }
+        if skin == "nanobanana" {
+            activeNanoBreed = breed.isEmpty ? "cheese_tabby" : breed
+            ensureNanoParts(breed: activeNanoBreed)
+            if getNanoPart("torso") == nil { return [] }
+        }
         let w = 240
         let h = 190
         let count = 24
@@ -269,7 +299,7 @@ final class FloatingCat: NSObject {
     }
 
     private static func drawPartCG(_ ctx: CGContext, _ name: String, wx: CGFloat, wy: CGFloat, dw: CGFloat, dh: CGFloat, px: CGFloat, py: CGFloat, rotDeg: Double, darken: Bool = false) {
-        guard let img = nanoParts[name] else { return }
+        guard let img = getNanoPart(name) else { return }
         let apx = dw * px
         let apy = dh * py
         ctx.saveGState()
@@ -288,7 +318,7 @@ final class FloatingCat: NSObject {
     }
 
     private static func drawTorsoCG(_ ctx: CGContext, x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat) {
-        guard let img = nanoParts["torso"] else { return }
+        guard let img = getNanoPart("torso") else { return }
         ctx.saveGState()
         ctx.translateBy(x: x, y: y + h)
         ctx.scaleBy(x: 1, y: -1)

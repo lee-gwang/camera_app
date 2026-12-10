@@ -86,6 +86,12 @@ if (Test-Path $partsDir) {
     Get-ChildItem -Path $partsDir -Filter '*.png' | ForEach-Object {
         $resourceFlags += "/resource:`"$($_.FullName)`",CatCamDesktop.parts.$($_.Name)"
     }
+    Get-ChildItem -Path $partsDir -Directory | ForEach-Object {
+        $breedName = $_.Name
+        Get-ChildItem -Path $_.FullName -Filter '*.png' | ForEach-Object {
+            $resourceFlags += "/resource:`"$($_.FullName)`",CatCamDesktop.parts.${breedName}.$($_.Name)"
+        }
+    }
 }
 
 Write-Host "CatCamDesktop.exe 컴파일 중..."

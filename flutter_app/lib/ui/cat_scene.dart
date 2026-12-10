@@ -11,13 +11,15 @@ import '../pairing/pairing_store.dart';
 import 'cat_breeds.dart';
 
 class _NanoCatParts {
-  static const names = [
+  static const bodyNames = {
     'head',
     'head_sleep',
     'torso',
     'tail',
     'leg_front',
     'leg_hind',
+  };
+  static const propNames = [
     'wand',
     'ball',
     'butterfly',
@@ -27,22 +29,49 @@ class _NanoCatParts {
 
   static final images = <String, ui.Image>{};
   static final repaintTick = ValueNotifier<int>(0);
-  static bool _loading = false;
+  static bool _propsLoading = false;
+  static final _loadedBreeds = <String>{};
 
-  static void ensureLoaded() {
-    if (_loading) return;
-    _loading = true;
-    for (final name in names) {
-      rootBundle.load('assets/cat_parts/$name.png').then((data) {
-        ui.decodeImageFromList(data.buffer.asUint8List(), (img) {
-          images[name] = img;
-          repaintTick.value++;
-        });
-      }).catchError((Object e) {
-        debugPrint('NanoCatPart load $name failed: $e');
-      });
+  static void ensureLoaded([String breedId = 'cheese_tabby']) {
+    if (!_propsLoading) {
+      _propsLoading = true;
+      for (final name in propNames) {
+        _loadAsset(name, 'assets/cat_parts/$name.png');
+      }
+    }
+    final b = breedId.isEmpty ? 'cheese_tabby' : breedId;
+    if (_loadedBreeds.add(b)) {
+      for (final name in bodyNames) {
+        _loadAsset('$b/$name', 'assets/cat_parts/$b/$name.png');
+      }
+    }
+    if (b != 'cheese_tabby' && _loadedBreeds.add('cheese_tabby')) {
+      for (final name in bodyNames) {
+        _loadAsset('cheese_tabby/$name', 'assets/cat_parts/cheese_tabby/$name.png');
+      }
     }
   }
+
+  static void _loadAsset(String cacheKey, String assetPath) {
+    rootBundle.load(assetPath).then((data) {
+      ui.decodeImageFromList(data.buffer.asUint8List(), (img) {
+        images[cacheKey] = img;
+        repaintTick.value++;
+      });
+    }).catchError((Object e) {
+      debugPrint('NanoCatPart load $assetPath failed: $e');
+    });
+  }
+
+  static ui.Image? getPart(String name, String breedId) {
+    if (bodyNames.contains(name)) {
+      return images['$breedId/$name'] ?? images['cheese_tabby/$name'] ?? images[name];
+    }
+    return images[name];
+  }
+
+  static bool isReady(String breedId) =>
+      images['$breedId/torso'] != null || images['cheese_tabby/torso'] != null || images['torso'] != null;
 }
 
 /// 치즈 고양이의 8가지 상태/활동별 애니메이션 모드.
@@ -117,54 +146,30 @@ class _AnimatedCatSceneState extends State<AnimatedCatScene> with SingleTickerPr
 
   @override
   Widget build(BuildContext context) {
-    if (widget.breed != null) {
-      return CustomPaint(
-        painter: CatScenePainter(
-          _elapsed,
-          widget.confidence,
-          widget.cameraLabel,
-          mode: widget.mode,
-          characterOnly: widget.characterOnly,
-          skin: 'classic',
-          breed: widget.breed,
-        ),
-        child: const SizedBox.expand(),
-      );
-    }
-    if (widget.skin != null) {
-      return ListenableBuilder(
-        listenable: _NanoCatParts.repaintTick,
-        builder: (context, _) => CustomPaint(
+    return ListenableBuilder(
+      listenable: Listenable.merge([PairingStore.instance, _NanoCatParts.repaintTick]),
+      builder: (context, _) {
+        final effectiveSkin = widget.skin != null
+            ? PairingStore.normalizeSkin(widget.skin)
+            : PairingStore.instance.catSkin;
+        final effectiveBreed = widget.breed ?? CatBreeds.byId(PairingStore.instance.catBreed);
+        if (effectiveSkin == 'nanobanana') {
+          _NanoCatParts.ensureLoaded(effectiveBreed.id);
+        }
+        return CustomPaint(
           painter: CatScenePainter(
             _elapsed,
             widget.confidence,
             widget.cameraLabel,
             mode: widget.mode,
             characterOnly: widget.characterOnly,
-            skin: PairingStore.normalizeSkin(widget.skin),
+            skin: effectiveSkin,
             partsVersion: _NanoCatParts.repaintTick.value,
+            breed: effectiveBreed,
           ),
           child: const SizedBox.expand(),
-        ),
-      );
-    }
-    return ListenableBuilder(
-      listenable: Listenable.merge([PairingStore.instance, _NanoCatParts.repaintTick]),
-      builder: (context, _) => CustomPaint(
-        painter: CatScenePainter(
-          _elapsed,
-          widget.confidence,
-          widget.cameraLabel,
-          mode: widget.mode,
-          characterOnly: widget.characterOnly,
-          skin: PairingStore.instance.catSkin,
-          partsVersion: _NanoCatParts.repaintTick.value,
-          breed: PairingStore.instance.catSkin == 'classic'
-              ? CatBreeds.byId(PairingStore.instance.catBreed)
-              : null,
-        ),
-        child: const SizedBox.expand(),
-      ),
+        );
+      },
     );
   }
 }
@@ -210,8 +215,9 @@ class CatScenePainter extends CustomPainter {
 
   @override
   void paint(Canvas c, Size size) {
-    if (breed == null && skin == 'nanobanana') _NanoCatParts.ensureLoaded();
-    final useNano = breed == null && skin == 'nanobanana' && _NanoCatParts.images['torso'] != null;
+    final breedId = breed?.id ?? 'cheese_tabby';
+    if (skin == 'nanobanana') _NanoCatParts.ensureLoaded(breedId);
+    final useNano = skin == 'nanobanana' && _NanoCatParts.isReady(breedId);
 
     if (characterOnly) {
       if (useNano) {
@@ -219,7 +225,7 @@ class CatScenePainter extends CustomPainter {
         c.save();
         c.translate((size.width - _nanoW * s) / 2, (size.height - _nanoH * s) / 2);
         c.scale(s);
-        _drawNanoActor(c, elapsed.value, mode);
+        _drawNanoActor(c, elapsed.value, mode, breedId);
         c.restore();
         return;
       }
@@ -228,11 +234,13 @@ class CatScenePainter extends CustomPainter {
       c.translate((size.width - overlayW * s) / 2, (size.height - overlayH * s) / 2);
       c.scale(s);
       c.translate(-48, -20);
-      if (breed != null) {
-        VectorCatRenderer.drawActor(c, elapsed.value, mode, breed: breed!, overlayOnly: true);
-      } else {
-        _drawModeActor(c, elapsed.value, mode, overlayOnly: true);
-      }
+      VectorCatRenderer.drawActor(
+        c,
+        elapsed.value,
+        mode,
+        breed: breed ?? CatBreeds.cheeseTabby,
+        overlayOnly: true,
+      );
       c.restore();
       return;
     }
@@ -289,16 +297,21 @@ class CatScenePainter extends CustomPainter {
     _fill(c, 'M230,0 L300,0 L260,110 L190,110 Z', const Color.fromARGB(14, 255, 255, 255));
     c.drawRect(const Rect.fromLTRB(0, 138, w, h), p..color = ink);
 
-    if (breed != null) {
-      VectorCatRenderer.drawActor(c, ms, mode, breed: breed, overlayOnly: false);
-    } else if (skin == 'nanobanana' && _NanoCatParts.images['torso'] != null) {
+    final breedId = breed?.id ?? 'cheese_tabby';
+    if (skin == 'nanobanana' && _NanoCatParts.isReady(breedId)) {
       c.save();
       c.translate(69.6, 23.0);
       c.scale(0.72);
-      _drawNanoActor(c, ms, mode);
+      _drawNanoActor(c, ms, mode, breedId);
       c.restore();
     } else {
-      _drawModeActor(c, ms, mode, overlayOnly: false);
+      VectorCatRenderer.drawActor(
+        c,
+        ms,
+        mode,
+        breed: breed ?? CatBreeds.cheeseTabby,
+        overlayOnly: false,
+      );
     }
 
     // 은은한 스캔라인
@@ -346,16 +359,6 @@ class CatScenePainter extends CustomPainter {
     ts.paint(c, Offset(w - 8 - ts.width, 6));
   }
 
-  static void _drawModeActor(Canvas c, int ms, CatAnimMode mode, {required bool overlayOnly}) {
-    VectorCatRenderer.drawActor(
-      c,
-      ms,
-      mode,
-      breed: CatBreeds.cheeseTabby,
-      overlayOnly: overlayOnly,
-    );
-  }
-
   // ---------------- 0-NANO. 나노바나나 파츠 리깅 스킨 ----------------
 
   static final Paint _imgPaint = Paint()
@@ -366,7 +369,10 @@ class CatScenePainter extends CustomPainter {
     ..filterQuality = FilterQuality.high
     ..colorFilter = const ColorFilter.mode(Color(0x346B3A0A), BlendMode.srcATop);
 
-  static void _drawNanoActor(Canvas c, int ms, CatAnimMode mode) {
+  static String _activeNanoBreed = 'cheese_tabby';
+
+  static void _drawNanoActor(Canvas c, int ms, CatAnimMode mode, [String breedId = 'cheese_tabby']) {
+    _activeNanoBreed = breedId;
     final t = ms / 1000.0;
     switch (mode) {
       case CatAnimMode.sleep:
@@ -400,7 +406,7 @@ class CatScenePainter extends CustomPainter {
     double rotDeg, {
     bool darken = false,
   }) {
-    final img = _NanoCatParts.images[name];
+    final img = _NanoCatParts.getPart(name, _activeNanoBreed);
     if (img == null) return;
     final px = drawW * pivotNormX;
     final py = drawH * pivotNormY;
@@ -420,7 +426,7 @@ class CatScenePainter extends CustomPainter {
   }
 
   static void _drawNanoTorso(Canvas c, double x, double y, double w, double h, double sx, double sy) {
-    final img = _NanoCatParts.images['torso'];
+    final img = _NanoCatParts.getPart('torso', _activeNanoBreed);
     if (img == null) return;
     c.save();
     c.translate(x + w * 0.5, y + h);

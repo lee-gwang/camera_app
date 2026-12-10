@@ -179,7 +179,9 @@ struct CatFaceView: View {
     var body: some View {
         GeometryReader { geo in
             if state.skin != "classic" {
-                Image(state.mood == .nap ? "cat_part_head_sleep" : "cat_part_head")
+                let b = state.breed.isEmpty ? "cheese_tabby" : state.breed
+                let part = state.mood == .nap ? "head_sleep" : "head"
+                Image("cat_part_\(b)_\(part)")
                     .resizable()
                     .scaledToFit()
                     .padding(geo.size.width * 0.08)
@@ -342,6 +344,19 @@ private struct NanoSceneView: View {
         }
     }
 
+    private static let bodyPartNames: Set<String> = ["head", "head_sleep", "torso", "tail", "leg_front", "leg_hind"]
+
+    private var breedId: String {
+        state.breed.isEmpty ? "cheese_tabby" : state.breed
+    }
+
+    private func assetName(_ name: String) -> String {
+        if Self.bodyPartNames.contains(name) {
+            return "cat_part_\(breedId)_\(name)"
+        }
+        return "cat_part_\(name)"
+    }
+
     private func part(
         _ name: String,
         wx: CGFloat, wy: CGFloat,
@@ -351,7 +366,7 @@ private struct NanoSceneView: View {
         s: CGFloat,
         darken: Bool = false
     ) -> some View {
-        Image("cat_part_\(name)")
+        Image(assetName(name))
             .resizable()
             .frame(width: w * s, height: h * s)
             .brightness(darken ? -0.10 : 0)
@@ -362,7 +377,7 @@ private struct NanoSceneView: View {
     }
 
     private func torso(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat, s: CGFloat) -> some View {
-        Image("cat_part_torso")
+        Image(assetName("torso"))
             .resizable()
             .frame(width: w * s, height: h * s)
             .position(x: (x + w * 0.5) * s, y: (y + h * 0.5) * s)

@@ -209,11 +209,10 @@ namespace CatCamDesktop
             Action<string> applyBreed = delegate(string breedId)
             {
                 _cfg.CatBreed = breedId;
-                _cfg.CatSkin = "classic";
                 ConfigStore.Save(_cfg);
+                CatSkin curSkin = CatSkinHelper.Parse(_cfg.CatSkin);
                 _catWin.SetBreed(breedId);
-                _catWin.SetSkin(CatSkin.Classic);
-                _dashWin.ApplySkinUi(CatSkin.Classic);
+                _dashWin.ApplySkinUi(curSkin);
             };
             _catWin.SkinSelected += applySkin;
             _dashWin.SkinSelected += applySkin;

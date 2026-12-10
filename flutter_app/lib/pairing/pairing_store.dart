@@ -81,15 +81,10 @@ class PairingStore extends ChangeNotifier {
   }
 
   void setCatBreed(String breedId) {
-    if (catBreed == breedId && catSkin == 'classic') return;
+    if (catBreed == breedId) return;
     catBreed = breedId;
     _p.setString(_kCatBreed, breedId);
     unawaited(NativeBridge.setCatBreed(breedId));
-    if (catSkin != 'classic') {
-      catSkin = 'classic';
-      _p.setString(_kCatSkin, 'classic');
-      unawaited(NativeBridge.setCatSkin('classic'));
-    }
     notifyListeners();
   }
 

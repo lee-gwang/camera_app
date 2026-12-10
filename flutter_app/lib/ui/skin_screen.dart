@@ -129,9 +129,10 @@ class _SkinScreenState extends State<SkinScreen> {
                 ),
                 const SizedBox(height: 18),
                 _SkinCompareCard(
-                  title: '나노바나나 리깅 (파츠 관절)',
-                  subtitle: '머리·몸통·앞다리·뒷다리·꼬리·소품을 따로 리깅해서 움직이는 나노바나나 버전',
+                  title: '나노바나나 리깅 · ${activeBreed.name}',
+                  subtitle: '20종 전 품종을 나노바나나 파츠 관절 리깅으로 움직이는 버전',
                   skinKey: 'nanobanana',
+                  breed: activeBreed,
                   selected: currentSkin == 'nanobanana',
                   mode: _previewMode,
                   onSelect: _selectNanoSkin,
@@ -144,12 +145,22 @@ class _SkinScreenState extends State<SkinScreen> {
                   breed: activeBreed,
                   selected: currentSkin == 'classic',
                   mode: _previewMode,
-                  onSelect: () => _selectBreed(activeBreed),
+                  onSelect: () {
+                    PairingStore.instance.setCatSkin('classic');
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('${activeBreed.name} 코드 벡터 스킨을 적용했어요.'),
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
                 ),
                 const SizedBox(height: 22),
-                const Text(
-                  '품종별 코드 고양이 (20종)',
-                  style: TextStyle(
+                Text(
+                  currentSkin == 'nanobanana'
+                      ? '품종별 나노바나나 고양이 (20종)'
+                      : '품종별 코드 고양이 (20종)',
+                  style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w700,
                     color: TossColors.ink900,
@@ -195,7 +206,7 @@ class _SkinScreenState extends State<SkinScreen> {
                   itemCount: groupBreeds.length,
                   itemBuilder: (context, idx) {
                     final b = groupBreeds[idx];
-                    final picked = currentSkin == 'classic' && activeBreed.id == b.id;
+                    final picked = activeBreed.id == b.id;
                     return Material(
                       color: TossColors.white,
                       borderRadius: BorderRadius.circular(18),
@@ -224,6 +235,7 @@ class _SkinScreenState extends State<SkinScreen> {
                                   padding: const EdgeInsets.all(4),
                                   child: AnimatedCatScene(
                                     mode: _previewMode,
+                                    skin: currentSkin,
                                     breed: b,
                                     characterOnly: true,
                                   ),

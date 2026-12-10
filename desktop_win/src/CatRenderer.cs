@@ -51,34 +51,54 @@ namespace CatCamDesktop
         private static readonly Brush BandageFill = FreezeBrush(Color.FromRgb(0xFF, 0xFA, 0xF2));
         private static readonly Brush BandageRed = FreezeBrush(Color.FromRgb(0xF0, 0x44, 0x52));
 
-        private static void EnsureLoaded()
+        private static readonly HashSet<string> BodyPartNames = new HashSet<string>
         {
-            if (_loaded) return;
-            _loaded = true;
-            string[] names = new string[]
+            "head", "head_sleep", "torso", "tail", "leg_front", "leg_hind"
+        };
+        private static readonly HashSet<string> LoadedBreeds = new HashSet<string>();
+        private static string _activeBreedId = "cheese_tabby";
+
+        private static void EnsureLoaded(string breedId = "cheese_tabby")
+        {
+            if (!_loaded)
             {
-                "head", "head_sleep", "torso", "tail", "leg_front", "leg_hind",
-                "wand", "ball", "butterfly", "medkit", "heart"
-            };
-            foreach (string n in names) LoadPart(n);
+                _loaded = true;
+                string[] props = new string[]
+                {
+                    "wand", "ball", "butterfly", "medkit", "heart",
+                    "head", "head_sleep", "torso", "tail", "leg_front", "leg_hind"
+                };
+                foreach (string n in props) LoadPart(n, null);
+            }
+            string b = string.IsNullOrEmpty(breedId) ? "cheese_tabby" : breedId;
+            if (!LoadedBreeds.Contains(b))
+            {
+                LoadedBreeds.Add(b);
+                foreach (string n in BodyPartNames) LoadPart(n, b);
+            }
         }
 
-        private static void LoadPart(string name)
+        private static void LoadPart(string name, string breedId)
         {
             try
             {
+                string cacheKey = string.IsNullOrEmpty(breedId) ? name : (breedId + "/" + name);
                 Assembly asm = Assembly.GetExecutingAssembly();
-                string res = "CatCamDesktop.parts." + name + ".png";
+                string res = string.IsNullOrEmpty(breedId)
+                    ? ("CatCamDesktop.parts." + name + ".png")
+                    : ("CatCamDesktop.parts." + breedId + "." + name + ".png");
                 using (Stream s = asm.GetManifestResourceStream(res))
                 {
-                    if (s != null) { Parts[name] = DecodeFrozen(s); return; }
+                    if (s != null) { Parts[cacheKey] = DecodeFrozen(s); return; }
                 }
 
                 string exeDir = Path.GetDirectoryName(asm.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
-                string disk = Path.Combine(Path.Combine(exeDir, "parts"), name + ".png");
+                string disk = string.IsNullOrEmpty(breedId)
+                    ? Path.Combine(Path.Combine(exeDir, "parts"), name + ".png")
+                    : Path.Combine(Path.Combine(Path.Combine(exeDir, "parts"), breedId), name + ".png");
                 if (File.Exists(disk))
                 {
-                    using (var fs = File.OpenRead(disk)) { Parts[name] = DecodeFrozen(fs); }
+                    using (var fs = File.OpenRead(disk)) { Parts[cacheKey] = DecodeFrozen(fs); }
                 }
             }
             catch { }
@@ -98,6 +118,11 @@ namespace CatCamDesktop
         private static BitmapSource GetPart(string name)
         {
             BitmapSource b;
+            if (BodyPartNames.Contains(name))
+            {
+                if (Parts.TryGetValue(_activeBreedId + "/" + name, out b)) return b;
+                if (Parts.TryGetValue("cheese_tabby/" + name, out b)) return b;
+            }
             return Parts.TryGetValue(name, out b) ? b : null;
         }
 
@@ -120,7 +145,8 @@ namespace CatCamDesktop
                 return;
             }
 
-            EnsureLoaded();
+            _activeBreedId = string.IsNullOrEmpty(breedId) ? "cheese_tabby" : breedId;
+            EnsureLoaded(_activeBreedId);
 
             double s = Math.Min(width / BaseW, height / BaseH);
             dc.PushTransform(new TranslateTransform((width - BaseW * s) / 2.0, (height - BaseH * s) / 2.0));

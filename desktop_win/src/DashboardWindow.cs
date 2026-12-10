@@ -183,8 +183,14 @@ namespace CatCamDesktop
                 _previewCat.BreedId = activeBreed;
             }
             if (_skinPreviewClassic != null) _skinPreviewClassic.BreedId = activeBreed;
+            if (_skinPreviewNano != null) _skinPreviewNano.BreedId = activeBreed;
             if (_skinClassicTitle != null) _skinClassicTitle.Text = "코드 벡터 · " + bSpec.Name;
             if (_skinClassicDesc != null) _skinClassicDesc.Text = bSpec.Tagline;
+
+            for (int i = 0; i < _breedCanvases.Count; i++)
+            {
+                _breedCanvases[i].Skin = skin;
+            }
 
             if (_skinCardClassic != null)
             {
@@ -210,7 +216,7 @@ namespace CatCamDesktop
             }
             foreach (KeyValuePair<string, Border> kv in _breedCards)
             {
-                bool picked = (skin == CatSkin.Classic) && string.Equals(kv.Key, bSpec.Id, StringComparison.OrdinalIgnoreCase);
+                bool picked = string.Equals(kv.Key, bSpec.Id, StringComparison.OrdinalIgnoreCase);
                 kv.Value.BorderBrush = new SolidColorBrush(picked ? TossBlue : Color.FromRgb(0xE5, 0xE8, 0xEB));
                 kv.Value.BorderThickness = new Thickness(picked ? 2 : 1);
             }
@@ -867,10 +873,11 @@ namespace CatCamDesktop
 
             List<CatBreedSpec> list = CatBreeds.InGroup(g);
             CatAnimMode curMode = _previewCat != null ? _previewCat.Mode : CatAnimMode.Play;
+            CatSkin curSkin = CatSkinHelper.Parse(_cfg.CatSkin);
             for (int i = 0; i < list.Count; i++)
             {
                 CatBreedSpec spec = list[i];
-                var canvas = new CatVisualCanvas { Width = 176, Height = 104, Mode = curMode, Skin = CatSkin.Classic, BreedId = spec.Id };
+                var canvas = new CatVisualCanvas { Width = 176, Height = 104, Mode = curMode, Skin = curSkin, BreedId = spec.Id };
                 _breedCanvases.Add(canvas);
 
                 var inner = new StackPanel();
