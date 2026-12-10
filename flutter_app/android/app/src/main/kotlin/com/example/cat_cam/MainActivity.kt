@@ -11,12 +11,14 @@ import androidx.core.content.edit
 import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.lifecycle.lifecycleScope
 import com.example.cat_cam.data.CatStatusStore
+import com.example.cat_cam.detect.PetDetector
 import com.example.cat_cam.live.CatLiveUpdateNotifier
 import com.example.cat_cam.live.FloatingCatService
 import com.example.cat_cam.ui.CatSceneRenderer
 import com.example.cat_cam.widget.CatCamWidgetReceiver
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import kotlinx.coroutines.launch
 
@@ -34,9 +36,27 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, "catcam/pet_detection")
+            .setStreamHandler(PetDetector)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "catcam/native").setMethodCallHandler { call, result ->
             val context = applicationContext
             when (call.method) {
+                "startPetDetection" -> {
+                    val args = call.arguments as? Map<*, *>
+                    val trackId = args?.get("trackId") as? String
+                    val camName = args?.get("cameraName") as? String
+                    if (trackId.isNullOrBlank()) {
+                        result.error("INVALID_ARGS", "trackId is required", null)
+                    } else {
+                        PetDetector.start(context, trackId, camName)
+                        result.success(null)
+                    }
+                }
+                "stopPetDetection" -> {
+                    PetDetector.stop()
+                    result.success(null)
+                }
+                "isPetModelCached" -> result.success(PetDetector.isModelCached(context))
                 "status" -> result.success(statusMap(context))
                 "reportDetection" -> lifecycleScope.launch {
                     val detected = call.arguments as? Boolean ?: false

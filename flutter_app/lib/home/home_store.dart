@@ -43,7 +43,7 @@ class HomeStore extends ChangeNotifier {
   static const inviteHost = 'catcam-f6d62.web.app';
 
   final _pairing = PairingStore.instance;
-  final _db = FirebaseFirestore.instance;
+  FirebaseFirestore get _db => FirebaseFirestore.instance;
   SharedPreferences? _p;
 
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _homeSub;

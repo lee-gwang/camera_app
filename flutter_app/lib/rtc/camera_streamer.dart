@@ -22,7 +22,12 @@ class CameraStreamer {
   /// 뷰어별 연결 상태가 바뀔 때.
   void Function(String viewerId, RTCPeerConnectionState state)? onPeerState;
 
+  /// 로컬 카메라 비디오 트랙이 켜지거나 꺼질 때 (온디바이스 AI 감지기 연결용).
+  void Function(String? trackId)? onVideoTrackChanged;
+
   bool get capturing => _stream != null;
+
+  String? get videoTrackId => _stream?.getVideoTracks().firstOrNull?.id;
 
   /// 카메라를 켠다. 화면이 다시 보일 때도 부른다: 백그라운드에선 OS가 카메라를 막아서
   /// 끄고 다시 켜야 한다. 이미 연결된 뷰어는 새 트랙으로 바꿔 끼워서 끊기지 않는다.
@@ -40,6 +45,7 @@ class CameraStreamer {
     _stream = stream;
     preview.srcObject = stream;
     final track = stream.getVideoTracks().first;
+    onVideoTrackChanged?.call(track.id);
     for (final pc in _peers.values) {
       for (final sender in await pc.getSenders()) {
         if (sender.track?.kind == 'video' || sender.track == null) {
@@ -54,6 +60,7 @@ class CameraStreamer {
     if (s == null) return;
     _stream = null;
     preview.srcObject = null;
+    onVideoTrackChanged?.call(null);
     for (final t in s.getTracks()) {
       await t.stop();
     }

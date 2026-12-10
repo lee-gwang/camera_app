@@ -2,3 +2,15 @@
 # (WorkManager의 WorkDatabase_Impl: "Failed to create an instance of androidx.work.impl.WorkDatabase")
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
 -keep class androidx.work.impl.WorkDatabase_Impl { *; }
+-keep class * extends androidx.work.InputMerger { <init>(); }
+
+# ONNX Runtime (YOLOv10s) R8 호환 규칙
+-keep class ai.onnxruntime.** { *; }
+
+# [보관] MediaPipe Tasks Vision & Google Flogger R8 호환 규칙
+# -keep class com.google.mediapipe.** { *; }
+# -keep class com.google.common.flogger.** { *; }
+-dontwarn com.google.mediapipe.proto.**
+-dontwarn com.google.common.flogger.**
+-dontwarn org.checkerframework.**
+-dontwarn javax.lang.model.**

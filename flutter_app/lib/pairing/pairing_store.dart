@@ -36,6 +36,7 @@ class PairingStore extends ChangeNotifier {
   static const _kSelected = 'selected_camera';
   static const _kViewerId = 'viewer_id';
   static const _kViewerName = 'viewer_name';
+  static const _kAiEnabled = 'ai_enabled';
 
   late SharedPreferences _p;
 
@@ -45,6 +46,7 @@ class PairingStore extends ChangeNotifier {
   String myName = defaultViewerName;
   String cameraName = defaultCameraName;
   List<ViewerMember> members = const [];
+  bool aiEnabled = true;
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
@@ -58,6 +60,14 @@ class PairingStore extends ChangeNotifier {
     myName = _p.getString(_kViewerName) ?? defaultViewerName;
     cameraName = _p.getString(_kCameraName) ?? defaultCameraName;
     members = _parseMembers(_p.getString(_kMembers));
+    aiEnabled = _p.getBool(_kAiEnabled) ?? true;
+    notifyListeners();
+  }
+
+  void setAiEnabled(bool on) {
+    if (aiEnabled == on) return;
+    aiEnabled = on;
+    _p.setBool(_kAiEnabled, on);
     notifyListeners();
   }
 

@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 /// 안드로이드: android/app/src/main/kotlin/.../NativeBridge.kt, iOS: ios/Runner/NativeBridge.swift.
 abstract final class NativeBridge {
   static const _ch = MethodChannel('catcam/native');
+  static const _petDetectionEvents = EventChannel('catcam/pet_detection');
+  static Stream<PetDetectionEvent>? _petStream;
 
   static Future<T?> _call<T>(String method, [Object? args]) async {
     try {
@@ -61,6 +63,33 @@ abstract final class NativeBridge {
   static Future<bool> startFloatingCat() async => await _call<bool>('startFloatingCat') ?? false;
 
   static Future<void> stopFloatingCat() => _call<void>('stopFloatingCat');
+
+  // ---- 안드로이드: 온디바이스 MediaPipe 고양이·강아지 감지 ----
+
+  static bool get supportsPetDetection => !kIsWeb && Platform.isAndroid;
+
+  static Future<void> startPetDetection(String trackId, {String? cameraName}) {
+    if (!supportsPetDetection) return Future.value();
+    return _call<void>('startPetDetection', {'trackId': trackId, 'cameraName': cameraName});
+  }
+
+  static Future<void> stopPetDetection() {
+    if (!supportsPetDetection) return Future.value();
+    return _call<void>('stopPetDetection');
+  }
+
+  static Future<bool> isPetModelCached() async {
+    if (!supportsPetDetection) return false;
+    return await _call<bool>('isPetModelCached') ?? false;
+  }
+
+  static Stream<PetDetectionEvent> petDetectionEvents() {
+    if (!supportsPetDetection) return const Stream.empty();
+    return _petStream ??= _petDetectionEvents
+        .receiveBroadcastStream()
+        .where((e) => e is Map)
+        .map((e) => PetDetectionEvent.fromMap(e as Map<Object?, Object?>));
+  }
 
   // ---- iOS: Live Activity·PIP ----
 
@@ -123,4 +152,85 @@ String relativeTimeText(int millis) {
   if (d.inDays < 1) return '${d.inHours}시간 전';
   final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
   return '${t.month}/${t.day} ${t.hour < 12 ? '오전' : '오후'} $h:${t.minute.toString().padLeft(2, '0')}';
+}
+
+/// MediaPipe 온디바이스 고양이·강아지 감지기 이벤트 (모델 다운로드 진행률 또는 실시간 박스 목록).
+class PetDetectionEvent {
+  const PetDetectionEvent({
+    required this.type,
+    this.state,
+    this.progress = 0,
+    this.cached = false,
+    this.message,
+    this.frameW = 0,
+    this.frameH = 0,
+    this.inferenceMs = 0,
+    this.behavior = '',
+    this.behaviorText = '',
+    this.boxes = const [],
+  });
+
+  factory PetDetectionEvent.fromMap(Map<Object?, Object?> m) {
+    final rawBoxes = m['boxes'];
+    final parsedBoxes = <PetBoundingBox>[
+      if (rawBoxes is List)
+        for (final item in rawBoxes)
+          if (item is Map) PetBoundingBox.fromMap(item),
+    ];
+    return PetDetectionEvent(
+      type: (m['type'] as String?) ?? '',
+      state: m['state'] as String?,
+      progress: (m['progress'] as num?)?.toInt() ?? 0,
+      cached: m['cached'] == true,
+      message: m['message'] as String?,
+      frameW: (m['frameW'] as num?)?.toInt() ?? 0,
+      frameH: (m['frameH'] as num?)?.toInt() ?? 0,
+      inferenceMs: (m['inferenceMs'] as num?)?.toInt() ?? 0,
+      behavior: (m['behavior'] as String?) ?? '',
+      behaviorText: (m['behaviorText'] as String?) ?? '',
+      boxes: parsedBoxes,
+    );
+  }
+
+  final String type; // 'state' | 'detections'
+  final String? state; // 'downloading' | 'ready' | 'error'
+  final int progress;
+  final bool cached;
+  final String? message;
+  final int frameW;
+  final int frameH;
+  final int inferenceMs;
+  final String behavior;
+  final String behaviorText;
+  final List<PetBoundingBox> boxes;
+}
+
+class PetBoundingBox {
+  const PetBoundingBox({
+    required this.label,
+    required this.score,
+    required this.l,
+    required this.t,
+    required this.r,
+    required this.b,
+  });
+
+  factory PetBoundingBox.fromMap(Map<Object?, Object?> m) => PetBoundingBox(
+        label: (m['label'] as String?) ?? 'cat',
+        score: (m['score'] as num?)?.toInt() ?? 0,
+        l: (m['l'] as num?)?.toDouble() ?? 0,
+        t: (m['t'] as num?)?.toDouble() ?? 0,
+        r: (m['r'] as num?)?.toDouble() ?? 0,
+        b: (m['b'] as num?)?.toDouble() ?? 0,
+      );
+
+  final String label; // 'cat' | 'dog'
+  final int score; // 0..100
+  final double l;
+  final double t;
+  final double r;
+  final double b;
+
+  bool get isDog => label == 'dog';
+  String get koreanName => isDog ? '강아지' : '고양이';
 }

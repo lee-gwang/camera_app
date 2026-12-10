@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +7,7 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../native/native_bridge.dart';
 import '../pairing/pair_info.dart';
 import '../pairing/pairing_store.dart';
 import '../rtc/camera_streamer.dart';
@@ -49,6 +51,19 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   bool _showViewers = false;
   bool _rendererReady = false;
 
+  // 온디바이스 AI 고양이·강아지 감지 상태 (안드로이드 YOLOv10s ONNX)
+  StreamSubscription<PetDetectionEvent>? _petSub;
+  String _aiState = 'idle'; // 'idle' | 'downloading' | 'ready' | 'error'
+  int _aiProgress = 0;
+  String? _aiError;
+  int _frameW = 0;
+  int _frameH = 0;
+  int _inferenceMs = 0;
+  String _behaviorText = '';
+  List<PetBoundingBox> _boxes = const [];
+
+  bool get _aiEnabled => store.aiEnabled;
+
   @override
   void initState() {
     super.initState();
@@ -56,10 +71,62 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     // CCTV는 계속 켜져 있어야 하니까 이 화면에 있는 동안 화면 꺼짐 방지.
     WakelockPlus.enable();
     store.addListener(_onStore);
+    if (NativeBridge.supportsPetDetection) {
+      _petSub = NativeBridge.petDetectionEvents().listen(_onPetDetectionEvent);
+    }
     _start();
   }
 
-  void _onStore() => setState(() {});
+  void _onPetDetectionEvent(PetDetectionEvent e) {
+    if (!mounted) return;
+    if (e.type == 'state') {
+      setState(() {
+        _aiState = e.state ?? 'idle';
+        if (e.state == 'downloading') _aiProgress = e.progress;
+        if (e.state == 'error') _aiError = e.message;
+      });
+    } else if (e.type == 'detections') {
+      setState(() {
+        _aiState = 'ready';
+        _frameW = e.frameW;
+        _frameH = e.frameH;
+        _inferenceMs = e.inferenceMs;
+        _behaviorText = e.behaviorText;
+        _boxes = e.boxes;
+      });
+    }
+  }
+
+  void _syncPetDetector(String? trackId) {
+    if (!NativeBridge.supportsPetDetection) return;
+    if (_aiEnabled && trackId != null) {
+      NativeBridge.startPetDetection(trackId, cameraName: store.cameraName);
+    } else {
+      NativeBridge.stopPetDetection();
+      if (mounted && _boxes.isNotEmpty) {
+        setState(() => _boxes = const []);
+      }
+    }
+  }
+
+  void _toggleAiDetection() {
+    if (_aiEnabled && _aiState == 'error') {
+      setState(() => _aiState = 'idle');
+      _syncPetDetector(_streamer.videoTrackId);
+      return;
+    }
+    final next = !_aiEnabled;
+    store.setAiEnabled(next);
+    if (!next && mounted) {
+      setState(() => _boxes = const []);
+    }
+    _syncPetDetector(_streamer.videoTrackId);
+  }
+
+  void _onStore() {
+    _syncPetDetector(_streamer.videoTrackId);
+    if (mounted) setState(() {});
+  }
 
   Future<void> _start() async {
     await _renderer.initialize();
@@ -79,6 +146,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
       });
       _updateTalkTimer();
     };
+    _streamer.onVideoTrackChanged = _syncPetDetector;
     try {
       await _streamer.startCapture();
     } catch (e) {
@@ -149,6 +217,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     store.removeListener(_onStore);
     WakelockPlus.disable();
     _talkTimer?.cancel();
+    _petSub?.cancel();
+    NativeBridge.stopPetDetection();
     _stopCloud?.call();
     _server?.stop();
     _streamer.stop().whenComplete(_renderer.dispose);
@@ -187,9 +257,20 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
       backgroundColor: Colors.black,
       body: Stack(
         children: [
-          if (_granted == true && _rendererReady)
-            Positioned.fill(child: RTCVideoView(_renderer))
-          else if (_granted == false)
+          if (_granted == true && _rendererReady) ...[
+            Positioned.fill(child: RTCVideoView(_renderer)),
+            if (_aiEnabled && _boxes.isNotEmpty && _frameW > 0 && _frameH > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: _PetBoxesOverlay(
+                    frameW: _frameW,
+                    frameH: _frameH,
+                    behaviorText: _behaviorText,
+                    boxes: _boxes,
+                  ),
+                ),
+              ),
+          ] else if (_granted == false)
             Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -239,6 +320,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                             const Color(0xD92EB875),
                             leading: const TossGraphic(TossGraphicKind.speakerWave, size: 16),
                           ),
+                        if (NativeBridge.supportsPetDetection && _granted == true) _buildAiPill(),
                       ],
                     ),
                   ),
@@ -410,5 +492,139 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     if (ok != true) return;
     await _streamer.disconnect(m.id);
     store.removeMember(m.id);
+  }
+
+  Widget _buildAiPill() {
+    final String text;
+    final Color bg;
+    final Color dotColor;
+
+    if (!_aiEnabled) {
+      text = 'AI 자동 인식 꺼짐 (탭해서 켜기)';
+      bg = const Color(0x99000000);
+      dotColor = const Color(0xFF8B95A1);
+    } else if (_aiState == 'downloading') {
+      text = 'YOLO 모델 받는 중… $_aiProgress% (28MB)';
+      bg = const Color(0xD91B64DA);
+      dotColor = Colors.white;
+    } else if (_aiState == 'error') {
+      text = _aiError ?? 'YOLO 모델 오류 (탭해서 재시도)';
+      bg = const Color(0xD9D32F2F);
+      dotColor = Colors.white;
+    } else if (_boxes.isNotEmpty) {
+      final best = _boxes.reduce((a, b) => a.score >= b.score ? a : b);
+      final extra = _boxes.length > 1 ? ' 외 ${_boxes.length - 1}' : '';
+      final act = _behaviorText.isNotEmpty ? ' · $_behaviorText' : '';
+      text = '${best.koreanName} ${best.score}%$extra$act · ${_inferenceMs}ms';
+      bg = const Color(0xE61F9D55);
+      dotColor = const Color(0xFFFFD54F);
+    } else if (_aiState == 'ready') {
+      final latency = _inferenceMs > 0 ? ' · ${_inferenceMs}ms' : '';
+      text = 'YOLO 고양이·강아지 찾는 중$latency';
+      bg = const Color(0xB3191F28);
+      dotColor = TossColors.green;
+    } else {
+      text = 'YOLO 감지기 준비 중…';
+      bg = const Color(0x99000000);
+      dotColor = const Color(0xFFFFB300);
+    }
+
+    return GestureDetector(
+      onTap: _toggleAiDetection,
+      child: Pill(
+        text,
+        bg,
+        leading: Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+        ),
+      ),
+    );
+  }
+}
+
+/// RTCVideoView(BoxFit.contain 기본값)와 정확히 같은 비율·여백으로 고양이·강아지 바운딩 박스를 그린다.
+class _PetBoxesOverlay extends StatelessWidget {
+  const _PetBoxesOverlay({
+    required this.frameW,
+    required this.frameH,
+    required this.behaviorText,
+    required this.boxes,
+  });
+
+  final int frameW;
+  final int frameH;
+  final String behaviorText;
+  final List<PetBoundingBox> boxes;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints.maxWidth;
+        final maxH = constraints.maxHeight;
+        if (maxW <= 0 || maxH <= 0 || frameW <= 0 || frameH <= 0) {
+          return const SizedBox.shrink();
+        }
+        final scale = math.min(maxW / frameW, maxH / frameH);
+        final drawW = frameW * scale;
+        final drawH = frameH * scale;
+        final offsetX = (maxW - drawW) / 2;
+        final offsetY = (maxH - drawH) / 2;
+
+        return Stack(
+          children: [
+            for (final box in boxes) _buildBox(box, offsetX, offsetY, drawW, drawH),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _buildBox(PetBoundingBox box, double ox, double oy, double dw, double dh) {
+    final left = ox + box.l * dw;
+    final top = oy + box.t * dh;
+    final width = math.max(12.0, (box.r - box.l) * dw);
+    final height = math.max(12.0, (box.b - box.t) * dh);
+    final accent = box.isDog ? const Color(0xFF29B6F6) : const Color(0xFFFFB300);
+
+    return Positioned(
+      left: left,
+      top: top,
+      width: width,
+      height: height,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: accent, width: 3),
+              borderRadius: BorderRadius.circular(12),
+              color: accent.withValues(alpha: 0.10),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            top: top > 32 ? -28 : 4,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: accent,
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                '${box.koreanName} ${box.score}%${behaviorText.isNotEmpty ? ' · $behaviorText' : ''}',
+                style: const TextStyle(
+                  color: Color(0xFF191F28),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

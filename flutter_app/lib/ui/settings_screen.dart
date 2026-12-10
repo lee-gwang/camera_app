@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
@@ -10,13 +9,12 @@ import '../home/home_store.dart';
 import '../native/native_bridge.dart';
 import '../pairing/pair_info.dart';
 import '../pairing/pairing_store.dart';
-import 'cat_scene.dart';
 import 'common.dart';
+import 'feature_settings_screen.dart';
 import 'live_view_card.dart';
 import 'toss_design.dart';
 
-/// 설정 탭: 토스 전체/설정 화면처럼 깔끔한 리스트 형식으로
-/// 가족 초대·내 별명·떠다니는 치즈·잠금화면 알림·위젯·카메라 관리·기기 역할 전환을 모아 둔 화면.
+/// 설정 탭: 가족·기능 켜기/끄기 진입·카메라·기기 역할 전환을 깔끔한 리스트로 보여준다.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, required this.onChangeRole});
 
@@ -30,18 +28,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   final home = HomeStore.instance;
   final pairing = PairingStore.instance;
 
-  // 안드로이드 네이티브 상태
-  CatStatus _androidStatus = const CatStatus();
-  bool _canPromote = true;
-  bool _floating = false;
-  CatAnimMode _animMode = CatAnimMode.play;
-
-  // 아이폰 네이티브 상태
+  bool _androidFloating = false;
+  bool _androidLiveUpdate = true;
   bool _iosLiveRunning = false;
-  String? _iosLiveMsg;
-  bool _iosPipActive = false;
-  String? _iosPipMsg;
-  bool _showIosPipPreview = false;
 
   @override
   void initState() {
@@ -50,7 +39,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     if (Platform.isAndroid) {
       NativeBridge.requestNotificationPermission();
     }
-    _refreshNative();
+    _refreshSummary();
   }
 
   @override
@@ -61,36 +50,42 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refreshNative();
+    if (state == AppLifecycleState.resumed) _refreshSummary();
   }
 
-  Future<void> _refreshNative() async {
+  Future<void> _refreshSummary() async {
     if (Platform.isAndroid) {
       final s = await NativeBridge.status();
-      final p = await NativeBridge.canPostPromoted();
       final f = await NativeBridge.floatingCatRunning();
       if (!mounted) return;
       setState(() {
-        _androidStatus = s;
-        _canPromote = p;
-        _floating = f;
-        _animMode = CatAnimMode.fromKey(s.animMode);
+        _androidLiveUpdate = s.liveUpdateEnabled;
+        _androidFloating = f;
       });
     } else {
       final r = await NativeBridge.liveActivityRunning();
-      final a = await NativeBridge.pipActive();
       if (!mounted) return;
-      setState(() {
-        _iosLiveRunning = r;
-        _iosPipActive = a;
-      });
+      setState(() => _iosLiveRunning = r);
     }
   }
 
-  Future<void> _selectAnimMode(CatAnimMode mode) async {
-    setState(() => _animMode = mode);
-    await NativeBridge.setAnimMode(mode.key);
-    if (Platform.isAndroid) _refreshNative();
+  int get _activeFeatureCount {
+    var count = pairing.aiEnabled ? 1 : 0;
+    if (Platform.isAndroid) {
+      if (_androidFloating) count++;
+      if (_androidLiveUpdate) count++;
+    } else {
+      if (_iosLiveRunning) count++;
+    }
+    return count;
+  }
+
+  Future<void> _openFeatureSettings() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const FeatureSettingsScreen()),
+    );
+    _refreshSummary();
   }
 
   Future<void> _editMyName() async {
@@ -144,7 +139,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                 ),
                 const SizedBox(height: 14),
 
-                // 대기 중인 카카오톡 가족 참여 요청이 있으면 맨 위에 바로 수락 카드로 표시
+                // 대기 중인 카카오톡 가족 참여 요청
                 if (home.available && home.ready && home.isOwner && home.requests.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
@@ -233,126 +228,18 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
 
                 const _SectionGap(),
 
-                // 2. 화면 위 · 잠금화면
-                const _SectionHeader('화면 위 · 잠금화면'),
-                if (Platform.isAndroid) ...[
-                  _SettingSwitchRow(
-                    graphic: TossGraphicKind.floatingPip,
-                    title: '떠다니는 치즈',
-                    subtitle: '다른 앱 위에 배경 없이 치즈만 한자리에 띄워요',
-                    value: _floating,
-                    onChanged: (on) async {
-                      if (on) {
-                        final started = await NativeBridge.startFloatingCat();
-                        if (mounted && started) setState(() => _floating = true);
-                      } else {
-                        await NativeBridge.stopFloatingCat();
-                        _refreshNative();
-                      }
-                    },
-                  ),
-                  _AnimModeSelectorCard(current: _animMode, onSelect: _selectAnimMode),
-                  _SettingSwitchRow(
-                    graphic: TossGraphicKind.liveActivity,
-                    title: '잠금화면 실시간 알림',
-                    subtitle: '잠금화면과 상단 상태 표시줄에 실시간 상태를 띄워요',
-                    value: _androidStatus.liveUpdateEnabled,
-                    onChanged: (on) async {
-                      await NativeBridge.setLiveUpdateEnabled(on);
-                      _refreshNative();
-                    },
-                  ),
-                  if (_androidStatus.liveUpdateEnabled && !_canPromote)
-                    _SettingRow(
-                      graphic: TossGraphicKind.liveActivity,
-                      title: '실시간 알림 표시 권한 허용',
-                      subtitle: '상단 상태 칩으로 보이도록 시스템 설정에서 허용해요',
-                      trailingText: '설정 열기',
-                      highlightTrailing: true,
-                      onTap: NativeBridge.openNotificationSettings,
-                    ),
-                  _SettingRow(
-                    graphic: TossGraphicKind.widgetGrid,
-                    title: '홈 화면에 위젯 추가',
-                    subtitle: '바탕화면에 냥캠 상태 위젯을 바로 고정해요',
-                    onTap: NativeBridge.pinWidget,
-                  ),
-                  _SettingRow(
-                    graphic: TossGraphicKind.previewSpark,
-                    title: '감지 장면 미리보기',
-                    subtitle: _androidStatus.detected ? '현재 치즈 감지 상태로 표시 중' : '현재 자리 비움 상태로 표시 중',
-                    onTap: () => _showAndroidPreviewSheet(context),
-                  ),
-                ] else ...[
-                  _SettingSwitchRow(
-                    graphic: TossGraphicKind.liveActivity,
-                    title: '잠금화면 실시간 현황',
-                    subtitle: _iosLiveMsg ?? '잠금화면과 상단 아일랜드에 치즈를 실시간으로 띄워요',
-                    value: _iosLiveRunning,
-                    onChanged: (on) async {
-                      if (on) {
-                        final err = await NativeBridge.startLiveActivity();
-                        final running = await NativeBridge.liveActivityRunning();
-                        if (!mounted) return;
-                        setState(() {
-                          _iosLiveRunning = running;
-                          _iosLiveMsg = err ?? '홈으로 나가서 잠금화면을 확인해 보세요';
-                        });
-                      } else {
-                        await NativeBridge.stopLiveActivity();
-                        if (!mounted) return;
-                        setState(() {
-                          _iosLiveRunning = false;
-                          _iosLiveMsg = null;
-                        });
-                      }
-                    },
-                  ),
-                  if (_iosLiveRunning)
-                    _SettingRow(
-                      graphic: TossGraphicKind.catMascot,
-                      title: '실시간 현황 자세 바꾸기',
-                      subtitle: '놀기 자세와 낮잠 자세를 번갈아 확인해요',
-                      trailingText: '전환',
-                      highlightTrailing: true,
-                      onTap: NativeBridge.toggleLiveActivityNap,
-                    ),
-                  _SettingRow(
-                    graphic: TossGraphicKind.floatingPip,
-                    title: '떠다니는 치즈',
-                    subtitle: _iosPipMsg ?? '다른 앱을 쓸 때도 작은 창으로 화면 위에 띄워요',
-                    trailingText: _iosPipActive ? '켜짐' : '띄우기',
-                    highlightTrailing: !_iosPipActive,
-                    onTap: () async {
-                      if (!_showIosPipPreview) {
-                        setState(() => _showIosPipPreview = true);
-                        await Future<void>.delayed(const Duration(milliseconds: 250));
-                      }
-                      final m = await NativeBridge.togglePip();
-                      await Future<void>.delayed(const Duration(milliseconds: 600));
-                      final a = await NativeBridge.pipActive();
-                      if (!mounted) return;
-                      setState(() {
-                        _iosPipMsg = m;
-                        _iosPipActive = a;
-                      });
-                    },
-                  ),
-                  if (_showIosPipPreview)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(22, 4, 22, 8),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(16),
-                        child: const AspectRatio(
-                          aspectRatio: 2,
-                          child: UiKitView(
-                            viewType: 'catcam/pip-preview',
-                            creationParamsCodec: StandardMessageCodec(),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+                // 2. 기능 켜기 · 끄기 (들어가면 하나하나 켜고 끄고 + (i) 플로팅 설명 확인)
+                const _SectionHeader('기능 설정'),
+                _SettingRow(
+                  graphic: TossGraphicKind.previewSpark,
+                  title: '기능 켜기 · 끄기',
+                  subtitle: Platform.isAndroid
+                      ? 'AI 자동 인식 · 떠다니는 치즈 · 잠금화면 · 위젯'
+                      : 'AI 자동 인식 · 떠다니는 치즈 · 잠금화면 현황',
+                  trailingText: '$_activeFeatureCount개 켜짐',
+                  highlightTrailing: _activeFeatureCount > 0,
+                  onTap: _openFeatureSettings,
+                ),
 
                 const _SectionGap(),
 
@@ -593,96 +480,6 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
     if (ok == true) await home.leave();
   }
 
-  // ---------------- 안드로이드 감지 미리보기 시트 ----------------
-
-  Future<void> _showAndroidPreviewSheet(BuildContext context) async {
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final s = _androidStatus;
-          final snapshot = s.snapshotPath;
-          Future<void> toggle(bool detected) async {
-            await NativeBridge.reportDetection(detected);
-            await _refreshNative();
-            if (ctx.mounted) setModalState(() {});
-          }
-
-          return SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    '감지 장면 미리보기',
-                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: TossColors.ink900),
-                  ),
-                  const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(16),
-                    child: AspectRatio(
-                      aspectRatio: 2,
-                      child: ColoredBox(
-                        color: TossColors.tileGray,
-                        child: s.detected
-                            ? AnimatedCatScene(
-                                confidence: s.confidence,
-                                cameraLabel: s.cameraName,
-                                mode: _animMode,
-                              )
-                            : snapshot != null && File(snapshot).existsSync()
-                                ? Image.file(
-                                    File(snapshot),
-                                    key: ValueKey(s.snapshotVersion),
-                                    fit: BoxFit.cover,
-                                    gaplessPlayback: true,
-                                  )
-                                : const Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
-                                      TossGraphic(TossGraphicKind.statusSleep, size: 36),
-                                      SizedBox(height: 8),
-                                      Text('자리 비움 상태예요', style: TextStyle(color: TossColors.ink500, fontSize: 13.5)),
-                                    ],
-                                  ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    '마지막 목격 · ${relativeTimeText(s.lastSeenMillis)}',
-                    style: const TextStyle(fontSize: 13, color: TossColors.ink500),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => toggle(false),
-                          child: const Text('자리 비움으로 전환'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () => toggle(true),
-                          child: const Text('치즈 감지됨으로 전환'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   // ---------------- 연동된 카메라 관리 시트 ----------------
 
   Future<void> _showCamerasManageSheet(BuildContext context) async {
@@ -843,97 +640,6 @@ class _SectionHeader extends StatelessWidget {
       );
 }
 
-/// 떠다니는 치즈 아래에서 네 가지 동작(놀고 있음·자는 중·산책 중·병원)을 바로 고르고 미리 볼 수 있는 카드.
-class _AnimModeSelectorCard extends StatelessWidget {
-  const _AnimModeSelectorCard({required this.current, required this.onSelect});
-
-  final CatAnimMode current;
-  final ValueChanged<CatAnimMode> onSelect;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(22, 4, 22, 10),
-        child: Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: TossColors.tileGray,
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 96,
-                    height: 62,
-                    decoration: BoxDecoration(
-                      color: TossColors.white,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    padding: const EdgeInsets.all(4),
-                    child: AnimatedCatScene(mode: current, characterOnly: true),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '치즈 동작 · ${current.label}',
-                          style: const TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                            color: TossColors.ink900,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        const Text(
-                          '기록 탭 상태에 맞춰 자동 변경되며, 아래에서 직접 바꿔 볼 수도 있어요',
-                          style: TextStyle(fontSize: 12, color: TossColors.ink500, height: 1.35),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  for (final (i, m) in CatAnimMode.values.indexed) ...[
-                    if (i > 0) const SizedBox(width: 6),
-                    Expanded(
-                      child: Material(
-                        color: current == m ? TossColors.blue : TossColors.white,
-                        borderRadius: BorderRadius.circular(11),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => onSelect(m),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 9),
-                            child: Text(
-                              m.label,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w700,
-                                color: current == m ? TossColors.white : TossColors.ink700,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-}
-
 class _SectionGap extends StatelessWidget {
   const _SectionGap();
 
@@ -1018,65 +724,6 @@ class _SettingRow extends StatelessWidget {
                 const SizedBox(width: 4),
                 const Icon(Icons.chevron_right_rounded, color: TossColors.ink300, size: 22),
               ],
-            ],
-          ),
-        ),
-      );
-}
-
-class _SettingSwitchRow extends StatelessWidget {
-  const _SettingSwitchRow({
-    required this.graphic,
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final TossGraphicKind graphic;
-  final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-        onTap: () => onChanged(!value),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-          child: Row(
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: TossColors.tileGray,
-                  borderRadius: BorderRadius.circular(13),
-                ),
-                alignment: Alignment.center,
-                child: TossGraphic(graphic, size: 26),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: TossColors.ink900,
-                        letterSpacing: -0.25,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(subtitle, style: const TextStyle(fontSize: 12.5, color: TossColors.ink500, height: 1.35)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 10),
-              Switch(value: value, onChanged: onChanged),
             ],
           ),
         ),

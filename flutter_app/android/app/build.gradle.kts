@@ -61,4 +61,9 @@ dependencies {
     implementation("androidx.glance:glance-material3:1.2.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // [보관] MediaPipe EfficientDet-Lite0 의존성 (현재는 YOLOv10s ONNX 사용)
+    // implementation("com.google.mediapipe:tasks-vision:0.10.21")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // flutter_webrtc가 런타임에 포함하는 WebRTC 타입(VideoTrack, VideoSink)을 컴파일 시점에 참조
+    compileOnly("io.github.webrtc-sdk:android:150.7871.09")
 }
