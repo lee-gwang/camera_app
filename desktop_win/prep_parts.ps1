@@ -328,14 +328,14 @@ $brain = 'C:\Users\lcan0\.gemini\antigravity\brain\935bad7e-6c03-4405-add7-d746c
 $outDir = Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'parts'
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 
-$bodySheet = [SpritePartExtractor]::RemoveWhiteBgAndClean((Join-Path $brain 'cat_modular_sprite_sheet_1796914293553.jpg'))
+$bodySheet = [SpritePartExtractor]::RemoveWhiteBgAndClean((Join-Path $brain 'cat_modular_sprite_sheet_1796916470996.jpg'))
 $bw = $bodySheet.Width
 $bh = $bodySheet.Height
 $midY = [int]($bh * 0.48)
 $c1 = [int]($bw * 0.37)
-$c2 = [int]($bw * 0.72)
-$r1c1 = [int]($bw * 0.48)
-$r1c2 = [int]($bw * 0.72)
+$c2 = [int]($bw * 0.70)
+$r1c1 = [int]($bw * 0.44)
+$r1c2 = [int]($bw * 0.68)
 
 # bridgeDist=6 이므로 머리의 수염(1~2px 간격)도 모두 같은 연결 요소로 안전하게 포함됨
 [SpritePartExtractor]::CropLargestComponentInBox($bodySheet, 0, 0, $c1, $midY, (Join-Path $outDir 'head.png'), 280, 6)
