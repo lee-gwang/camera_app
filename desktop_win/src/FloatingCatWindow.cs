@@ -1,0 +1,248 @@
+using System;
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace CatCamDesktop
+{
+    public class CatVisualCanvas : FrameworkElement
+    {
+        private readonly CatRenderer _renderer = new CatRenderer();
+        private readonly Stopwatch _sw = Stopwatch.StartNew();
+
+        public CatAnimMode Mode { get; set; }
+        public bool IsHovered { get; set; }
+
+        public CatVisualCanvas()
+        {
+            Mode = CatAnimMode.Play;
+            CompositionTarget.Rendering += OnRenderFrame;
+        }
+
+        private void OnRenderFrame(object sender, EventArgs e)
+        {
+            InvalidateVisual();
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            base.OnRender(dc);
+            _renderer.Draw(dc, ActualWidth, ActualHeight, Mode, _sw.Elapsed.TotalSeconds, IsHovered);
+        }
+
+        public void DisposeTimer()
+        {
+            CompositionTarget.Rendering -= OnRenderFrame;
+        }
+    }
+
+    /// <summary>
+    /// 투명 배경으로 바탕화면에 고정되어 떠 있는 치즈 고양이 창.
+    /// 자동으로 돌아다니지 않고 사용자가 드래그해서 놓은 위치에 머문다.
+    /// </summary>
+    public class FloatingCatWindow : Window
+    {
+        private readonly AppConfig _cfg;
+        private readonly CatVisualCanvas _canvas;
+        private readonly Border _pillBadge;
+        private readonly TextBlock _pillText;
+        private Point _dragStartMouse;
+        private Point _dragStartWin;
+        private bool _dragging;
+        private bool _movedDuringDrag;
+
+        public event Action OpenDashboardRequested;
+        public event Action OpenCameraRequested;
+        public event Action<CatAnimMode> ManualModeSelected;
+        public event Action ExitRequested;
+
+        public FloatingCatWindow(AppConfig cfg)
+        {
+            _cfg = cfg;
+
+            Title = "냥캠 고양이";
+            WindowStyle = WindowStyle.None;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+            ResizeMode = ResizeMode.NoResize;
+            ShowInTaskbar = false;
+            Topmost = _cfg.Topmost;
+
+            ApplyScale(_cfg.CatScale);
+            RestorePosition();
+
+            var root = new Grid();
+            _canvas = new CatVisualCanvas();
+            _canvas.Mode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
+            root.Children.Add(_canvas);
+
+            // 마우스 올릴 때만 살짝 보이는 상태 말풍선 (평소엔 완전 투명 고양이만 보임)
+            _pillText = new TextBlock
+            {
+                Text = "놀고 있음",
+                Foreground = Brushes.White,
+                FontFamily = new FontFamily("Malgun Gothic"),
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold
+            };
+            _pillBadge = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(205, 0x19, 0x1F, 0x28)),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(9, 3, 9, 3),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(0, 0, 0, 4),
+                Visibility = Visibility.Collapsed,
+                Child = _pillText
+            };
+            root.Children.Add(_pillBadge);
+
+            Content = root;
+
+            MouseEnter += delegate
+            {
+                _canvas.IsHovered = true;
+                _pillBadge.Visibility = Visibility.Visible;
+            };
+            MouseLeave += delegate
+            {
+                _canvas.IsHovered = false;
+                _pillBadge.Visibility = Visibility.Collapsed;
+            };
+            MouseLeftButtonDown += OnMouseDown;
+            MouseMove += OnMouseMove;
+            MouseLeftButtonUp += OnMouseUp;
+
+            BuildContextMenu();
+        }
+
+        public void ApplyScale(double scale)
+        {
+            double s = Math.Max(0.65, Math.Min(1.75, scale));
+            Width = Math.Round(180 * s);
+            Height = Math.Round(188 * s);
+        }
+
+        public void SetDisplayStatus(CatAnimMode mode, string statusText)
+        {
+            _canvas.Mode = mode;
+            _pillText.Text = string.IsNullOrEmpty(statusText) ? CatStatusHelper.ShortLabel(mode) : statusText;
+        }
+
+        public void ResetPosition()
+        {
+            var area = SystemParameters.WorkArea;
+            Left = area.Right - Width - 36;
+            Top = area.Bottom - Height - 36;
+            _cfg.PosX = Left;
+            _cfg.PosY = Top;
+            ConfigStore.Save(_cfg);
+        }
+
+        private void RestorePosition()
+        {
+            var area = SystemParameters.WorkArea;
+            if (_cfg.PosX >= area.Left - 80 && _cfg.PosX <= area.Right - 40 &&
+                _cfg.PosY >= area.Top - 80 && _cfg.PosY <= area.Bottom - 40)
+            {
+                Left = _cfg.PosX;
+                Top = _cfg.PosY;
+            }
+            else
+            {
+                Left = area.Right - Width - 36;
+                Top = area.Bottom - Height - 36;
+            }
+        }
+
+        private void OnMouseDown(object sender, MouseButtonEventArgs e)
+        {
+            if (e.ClickCount == 2)
+            {
+                if (OpenDashboardRequested != null) OpenDashboardRequested();
+                return;
+            }
+            _dragging = true;
+            _movedDuringDrag = false;
+            _dragStartMouse = PointToScreen(e.GetPosition(this));
+            _dragStartWin = new Point(Left, Top);
+            CaptureMouse();
+        }
+
+        private void OnMouseMove(object sender, MouseEventArgs e)
+        {
+            if (!_dragging) return;
+            Point now = PointToScreen(e.GetPosition(this));
+            double dx = now.X - _dragStartMouse.X;
+            double dy = now.Y - _dragStartMouse.Y;
+            if (Math.Abs(dx) > 3 || Math.Abs(dy) > 3) _movedDuringDrag = true;
+            Left = _dragStartWin.X + dx;
+            Top = _dragStartWin.Y + dy;
+        }
+
+        private void OnMouseUp(object sender, MouseButtonEventArgs e)
+        {
+            if (!_dragging) return;
+            _dragging = false;
+            ReleaseMouseCapture();
+            if (_movedDuringDrag)
+            {
+                _cfg.PosX = Left;
+                _cfg.PosY = Top;
+                ConfigStore.Save(_cfg);
+            }
+        }
+
+        private void BuildContextMenu()
+        {
+            var menu = new ContextMenu();
+
+            menu.Items.Add(MakeItem("냥캠 대시보드 / QR 연결", delegate { if (OpenDashboardRequested != null) OpenDashboardRequested(); }));
+            menu.Items.Add(MakeItem("실시간 카메라 보기", delegate { if (OpenCameraRequested != null) OpenCameraRequested(); }));
+            menu.Items.Add(new Separator());
+
+            var modeMenu = new MenuItem { Header = "고양이 모습 바꾸기" };
+            modeMenu.Items.Add(MakeItem("놀고 있음 (실타래 공)", delegate { PickMode(CatAnimMode.Play); }));
+            modeMenu.Items.Add(MakeItem("자는 중 (쿠션·Zzz)", delegate { PickMode(CatAnimMode.Sleep); }));
+            modeMenu.Items.Add(MakeItem("산책 중 (하네스·나비)", delegate { PickMode(CatAnimMode.Walk); }));
+            modeMenu.Items.Add(MakeItem("병원 (넥카라·반창고)", delegate { PickMode(CatAnimMode.Hospital); }));
+            menu.Items.Add(modeMenu);
+
+            var topItem = new MenuItem { Header = "항상 다른 창 위에 띄우기", IsCheckable = true, IsChecked = _cfg.Topmost };
+            topItem.Click += delegate
+            {
+                _cfg.Topmost = topItem.IsChecked;
+                Topmost = _cfg.Topmost;
+                ConfigStore.Save(_cfg);
+            };
+            menu.Items.Add(topItem);
+
+            menu.Items.Add(MakeItem("화면 오른쪽 아래로 위치 초기화", delegate { ResetPosition(); }));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(MakeItem("끝내기", delegate { if (ExitRequested != null) ExitRequested(); }));
+
+            ContextMenu = menu;
+        }
+
+        private void PickMode(CatAnimMode mode)
+        {
+            if (ManualModeSelected != null) ManualModeSelected(mode);
+        }
+
+        private static MenuItem MakeItem(string header, Action click)
+        {
+            var mi = new MenuItem { Header = header };
+            mi.Click += delegate { click(); };
+            return mi;
+        }
+
+        protected override void OnClosed(EventArgs e)
+        {
+            _canvas.DisposeTimer();
+            base.OnClosed(e);
+        }
+    }
+}
