@@ -41,6 +41,7 @@ class PairingStore extends ChangeNotifier {
   static const _kAiEnabled = 'ai_enabled';
   static const _kBehaviorNotifEnabled = 'behavior_notif_enabled';
   static const _kCatSkin = 'cat_skin';
+  static const _kCatBreed = 'cat_breed';
 
   static String normalizeSkin(String? raw) => raw == 'classic' ? 'classic' : 'nanobanana';
 
@@ -55,6 +56,7 @@ class PairingStore extends ChangeNotifier {
   bool aiEnabled = true;
   bool behaviorNotifEnabled = false;
   String catSkin = 'nanobanana';
+  String catBreed = 'cheese_tabby';
 
   Future<void> load() async {
     _p = await SharedPreferences.getInstance();
@@ -71,6 +73,20 @@ class PairingStore extends ChangeNotifier {
     aiEnabled = _p.getBool(_kAiEnabled) ?? true;
     behaviorNotifEnabled = _p.getBool(_kBehaviorNotifEnabled) ?? false;
     catSkin = normalizeSkin(_p.getString(_kCatSkin));
+    catBreed = _p.getString(_kCatBreed) ?? 'cheese_tabby';
+    notifyListeners();
+  }
+
+  void setCatBreed(String breedId) {
+    if (catBreed == breedId && catSkin == 'classic') return;
+    catBreed = breedId;
+    _p.setString(_kCatBreed, breedId);
+    unawaited(NativeBridge.setCatBreed(breedId));
+    if (catSkin != 'classic') {
+      catSkin = 'classic';
+      _p.setString(_kCatSkin, 'classic');
+      unawaited(NativeBridge.setCatSkin('classic'));
+    }
     notifyListeners();
   }
 

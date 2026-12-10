@@ -11,7 +11,11 @@ namespace CatCamDesktop
         Play,
         Sleep,
         Walk,
-        Hospital
+        Hospital,
+        Home,
+        Bath,
+        Eat,
+        Groom
     }
 
     public enum CatSkin
@@ -42,14 +46,38 @@ namespace CatCamDesktop
             switch (statusKey.Trim().ToLowerInvariant())
             {
                 case "sleep":
+                case "잠":
+                case "자는 중":
+                case "자리 비움":
                     return CatAnimMode.Sleep;
                 case "walk":
+                case "산책":
+                case "산책 중":
                     return CatAnimMode.Walk;
                 case "hospital":
+                case "병원":
+                case "병원에 있어요":
                     return CatAnimMode.Hospital;
-                case "play":
                 case "home":
+                case "집":
+                case "집에 있어요":
+                case "캣타워":
+                    return CatAnimMode.Home;
                 case "bath":
+                case "목욕":
+                case "목욕 중":
+                case "샤워":
+                    return CatAnimMode.Bath;
+                case "eat":
+                case "밥":
+                case "간식":
+                case "식사":
+                    return CatAnimMode.Eat;
+                case "groom":
+                case "그루밍":
+                case "세수":
+                    return CatAnimMode.Groom;
+                case "play":
                 default:
                     return CatAnimMode.Play;
             }
@@ -74,6 +102,10 @@ namespace CatCamDesktop
                 case CatAnimMode.Sleep: return "자는 중";
                 case CatAnimMode.Walk: return "산책 중";
                 case CatAnimMode.Hospital: return "병원에 있어요";
+                case CatAnimMode.Home: return "캣타워에서 쉬는 중";
+                case CatAnimMode.Bath: return "목욕·샤워 중";
+                case CatAnimMode.Eat: return "맛있게 먹는 중";
+                case CatAnimMode.Groom: return "그루밍 중";
                 default: return "집에서 노는 중";
             }
         }
@@ -85,6 +117,10 @@ namespace CatCamDesktop
                 case CatAnimMode.Sleep: return "자는 중";
                 case CatAnimMode.Walk: return "산책";
                 case CatAnimMode.Hospital: return "병원";
+                case CatAnimMode.Home: return "캣타워";
+                case CatAnimMode.Bath: return "목욕 중";
+                case CatAnimMode.Eat: return "식사 중";
+                case CatAnimMode.Groom: return "그루밍";
                 default: return "놀고 있음";
             }
         }
@@ -287,6 +323,7 @@ namespace CatCamDesktop
         public bool AutoStart { get; set; }
         public string ManualMode { get; set; }
         public string CatSkin { get; set; }
+        public string CatBreed { get; set; }
         public List<string> LocalCameraUris { get; set; }
 
         public AppConfig()
@@ -300,6 +337,7 @@ namespace CatCamDesktop
             AutoStart = false;
             ManualMode = "play";
             CatSkin = "nanobanana";
+            CatBreed = "cheese_tabby";
             LocalCameraUris = new List<string>();
         }
     }

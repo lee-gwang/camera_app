@@ -70,6 +70,7 @@ class MainActivity : FlutterActivity() {
                             cur.cameraName,
                             CatSceneRenderer.modeOf(cur.animMode),
                             skin = cur.catSkin,
+                            breed = cur.catBreed,
                         )
                     } else null
                     CatStatusStore.reportDetection(
@@ -94,6 +95,10 @@ class MainActivity : FlutterActivity() {
                 }
                 "setCatSkin" -> lifecycleScope.launch {
                     CatStatusStore.setCatSkin(context, call.arguments as? String ?: "nanobanana")
+                    result.success(null)
+                }
+                "setCatBreed" -> lifecycleScope.launch {
+                    CatStatusStore.setCatBreed(context, call.arguments as? String ?: "cheese_tabby")
                     result.success(null)
                 }
                 "setLiveUpdateEnabled" -> lifecycleScope.launch {
@@ -165,6 +170,7 @@ class MainActivity : FlutterActivity() {
             "snapshotVersion" to s.snapshotVersion,
             "animMode" to s.animMode,
             "catSkin" to s.catSkin,
+            "catBreed" to s.catBreed,
         )
     }
 

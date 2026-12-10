@@ -226,6 +226,7 @@ private class FloatingCatView(
             elapsedMs = SystemClock.elapsedRealtime() - startedAt,
             mode = mode,
             skin = st.catSkin,
+            breed = st.catBreed,
         )
         canvas.restore()
     }

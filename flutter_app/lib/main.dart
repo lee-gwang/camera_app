@@ -31,6 +31,7 @@ Future<void> main() async {
   await Rtc.init();
   await PairingStore.instance.load();
   unawaited(NativeBridge.setCatSkin(PairingStore.instance.catSkin));
+  unawaited(NativeBridge.setCatBreed(PairingStore.instance.catBreed));
   unawaited(UsageLog.ensureSignedIn());
   if (PairingStore.instance.role == DeviceRole.viewer) _startHome();
   runApp(const CatCamApp());

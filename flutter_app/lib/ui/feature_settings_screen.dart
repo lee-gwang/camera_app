@@ -628,31 +628,40 @@ class _AnimModeSelectorInline extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 10),
-              Row(
+              Column(
                 children: [
-                  for (final (i, m) in CatAnimMode.values.indexed) ...[
-                    if (i > 0) const SizedBox(width: 6),
-                    Expanded(
-                      child: Material(
-                        color: current == m ? TossColors.blue : TossColors.tileGray,
-                        borderRadius: BorderRadius.circular(10),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          onTap: () => onSelect(m),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 8),
-                            child: Text(
-                              m.label,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: current == m ? TossColors.white : TossColors.ink700,
+                  for (var r = 0; r < CatAnimMode.values.length; r += 4) ...[
+                    if (r > 0) const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        for (var i = r; i < r + 4 && i < CatAnimMode.values.length; i++) ...[
+                          if (i > r) const SizedBox(width: 6),
+                          Expanded(
+                            child: Material(
+                              color: current == CatAnimMode.values[i] ? TossColors.blue : TossColors.tileGray,
+                              borderRadius: BorderRadius.circular(10),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () => onSelect(CatAnimMode.values[i]),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
+                                  child: Text(
+                                    CatAnimMode.values[i].label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: current == CatAnimMode.values[i] ? TossColors.white : TossColors.ink700,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                        ],
+                      ],
                     ),
                   ],
                 ],

@@ -36,6 +36,8 @@ data class CatStatus(
     val animMode: String = "play",
     /** 고양이 스킨 (classic / nanobanana). */
     val catSkin: String = "nanobanana",
+    /** 코드 벡터 고양이 품종 ID (cheese_tabby .. sphynx). */
+    val catBreed: String = "cheese_tabby",
 )
 
 /**
@@ -59,9 +61,11 @@ object CatStatusStore {
     private const val KEY_PET_BY = "pet_by"
     private const val KEY_ANIM_MODE = "anim_mode"
     private const val KEY_CAT_SKIN = "cat_skin"
+    private const val KEY_CAT_BREED = "cat_breed"
     private const val SNAPSHOT_FILE = "latest_snapshot.jpg"
 
     fun normalizeSkin(raw: String?): String = if (raw == "classic") "classic" else "nanobanana"
+    fun normalizeBreed(raw: String?): String = if (raw.isNullOrBlank()) "cheese_tabby" else raw
 
     private val _state = MutableStateFlow(CatStatus())
     val state: StateFlow<CatStatus> = _state.asStateFlow()
@@ -82,6 +86,7 @@ object CatStatusStore {
             petBy = p.getString(KEY_PET_BY, "") ?: "",
             animMode = p.getString(KEY_ANIM_MODE, "play") ?: "play",
             catSkin = normalizeSkin(p.getString(KEY_CAT_SKIN, "nanobanana")),
+            catBreed = normalizeBreed(p.getString(KEY_CAT_BREED, "cheese_tabby")),
         )
         _state.value = status
         return status
@@ -165,6 +170,7 @@ object CatStatusStore {
                 prev.cameraName,
                 normalized,
                 skin = prev.catSkin,
+                breed = prev.catBreed,
             )
             snapshotFile(app).outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             ver = System.currentTimeMillis()
@@ -189,11 +195,37 @@ object CatStatusStore {
                 prev.cameraName,
                 CatSceneRenderer.modeOf(prev.animMode),
                 skin = norm,
+                breed = prev.catBreed,
             )
             snapshotFile(app).outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 85, it) }
             ver = System.currentTimeMillis()
         }
         val next = prev.copy(catSkin = norm, snapshotVersion = ver)
+        save(app, next)
+        CatCamWidget().updateAll(app)
+        CatLiveUpdateNotifier.update(app, next)
+    }
+
+    /** 코드 벡터 고양이 품종을 바꾸고 위젯·알림을 갱신한다. */
+    suspend fun setCatBreed(context: Context, breedId: String) {
+        val app = context.applicationContext
+        CatSceneRenderer.ensurePartsLoaded(app)
+        val prev = load(app)
+        val normBreed = normalizeBreed(breedId)
+        var ver = prev.snapshotVersion
+        if (prev.detected) {
+            val frame = CatSceneRenderer.renderCatFrame(
+                0L,
+                prev.confidence.coerceAtLeast(95),
+                prev.cameraName,
+                CatSceneRenderer.modeOf(prev.animMode),
+                skin = prev.catSkin,
+                breed = normBreed,
+            )
+            snapshotFile(app).outputStream().use { frame.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+            ver = System.currentTimeMillis()
+        }
+        val next = prev.copy(catBreed = normBreed, snapshotVersion = ver)
         save(app, next)
         CatCamWidget().updateAll(app)
         CatLiveUpdateNotifier.update(app, next)
@@ -221,6 +253,7 @@ object CatStatusStore {
             putString(KEY_PET_BY, s.petBy)
             putString(KEY_ANIM_MODE, s.animMode)
             putString(KEY_CAT_SKIN, s.catSkin)
+            putString(KEY_CAT_BREED, s.catBreed)
         }
         _state.value = s
     }

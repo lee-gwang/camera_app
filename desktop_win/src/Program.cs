@@ -201,8 +201,19 @@ namespace CatCamDesktop
                 _catWin.SetSkin(skin);
                 _dashWin.ApplySkinUi(skin);
             };
+            Action<string> applyBreed = delegate(string breedId)
+            {
+                _cfg.CatBreed = breedId;
+                _cfg.CatSkin = "classic";
+                ConfigStore.Save(_cfg);
+                _catWin.SetBreed(breedId);
+                _catWin.SetSkin(CatSkin.Classic);
+                _dashWin.ApplySkinUi(CatSkin.Classic);
+            };
             _catWin.SkinSelected += applySkin;
             _dashWin.SkinSelected += applySkin;
+            _catWin.BreedSelected += applyBreed;
+            _dashWin.BreedSelected += applyBreed;
             _catWin.ExitRequested += delegate { ShutdownAll(app); };
             _dashWin.RefreshHomeRequested += delegate { Task unused = PollHomeOnceAsync(); };
             _dashWin.HiddenToTray += delegate

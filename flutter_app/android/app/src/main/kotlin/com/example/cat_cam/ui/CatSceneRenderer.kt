@@ -37,13 +37,21 @@ object CatSceneRenderer {
         PLAY("play", "놀이 중"),
         SLEEP("sleep", "꿀잠 중"),
         WALK("walk", "산책 중"),
-        HOSPITAL("hospital", "진료 중");
+        HOSPITAL("hospital", "진료 중"),
+        HOME("home", "집 휴식"),
+        BATH("bath", "목욕 중"),
+        EAT("eat", "식사 중"),
+        GROOM("groom", "세수 중");
     }
 
     fun modeOf(raw: String?): Mode = when (raw) {
         "walk", "산책", "산책 중" -> Mode.WALK
         "hospital", "병원", "병원에 있어요" -> Mode.HOSPITAL
         "sleep", "잠", "자는 중", "자리 비움" -> Mode.SLEEP
+        "home", "집", "집에 있어요", "캣타워" -> Mode.HOME
+        "bath", "목욕", "목욕 중", "샤워" -> Mode.BATH
+        "eat", "밥", "간식", "식사" -> Mode.EAT
+        "groom", "그루밍", "세수" -> Mode.GROOM
         else -> Mode.PLAY
     }
 
@@ -97,11 +105,12 @@ object CatSceneRenderer {
         mode: Mode = Mode.PLAY,
         scale: Float = 2f,
         skin: String = "nanobanana",
+        breed: String = "cheese_tabby",
     ): Bitmap {
         val bmp = Bitmap.createBitmap((WIDTH * scale).toInt(), (HEIGHT * scale).toInt(), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.scale(scale, scale)
-        drawScene(c, Paint(Paint.ANTI_ALIAS_FLAG), elapsedMs, confidence, cameraLabel, mode, skin = skin)
+        drawScene(c, Paint(Paint.ANTI_ALIAS_FLAG), elapsedMs, confidence, cameraLabel, mode, skin = skin, breed = breed)
         return bmp
     }
 
@@ -114,6 +123,7 @@ object CatSceneRenderer {
         cameraLabel: String,
         mode: Mode = Mode.PLAY,
         skin: String = "nanobanana",
+        breed: String = "cheese_tabby",
     ) {
         val w = WIDTH
         val h = HEIGHT
@@ -125,6 +135,10 @@ object CatSceneRenderer {
             Mode.SLEEP -> 0xFF1B2234.toInt() to 0xFF121724.toInt()
             Mode.WALK -> 0xFF1E332B.toInt() to 0xFF15241E.toInt()
             Mode.HOSPITAL -> 0xFF232D3B.toInt() to 0xFF19212C.toInt()
+            Mode.HOME -> 0xFF2D2722.toInt() to 0xFF1D1916.toInt()
+            Mode.BATH -> 0xFF1C2D3E.toInt() to 0xFF13202E.toInt()
+            Mode.EAT -> 0xFF2B2836.toInt() to 0xFF1B1924.toInt()
+            Mode.GROOM -> 0xFF2F2822.toInt() to 0xFF1E1A16.toInt()
         }
         p.shader = LinearGradient(0f, 0f, 0f, h, bgTop, bgBottom, Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, p)
@@ -140,7 +154,7 @@ object CatSceneRenderer {
             drawNanoActor(c, elapsedMs, mode)
             c.restore()
         } else {
-            drawModeActor(c, p, elapsedMs, mode, overlayOnly = false)
+            VectorCatRenderer.drawActor(c, p, elapsedMs, mode, breed, overlayOnly = false)
         }
 
         // 은은한 스캔라인
@@ -158,6 +172,10 @@ object CatSceneRenderer {
             Mode.SLEEP -> 0xFF6B7CFF.toInt()
             Mode.WALK -> 0xFF2EB875.toInt()
             Mode.HOSPITAL -> 0xFFF04452.toInt()
+            Mode.HOME -> 0xFFFF9F2E.toInt()
+            Mode.BATH -> 0xFF3182F6.toInt()
+            Mode.EAT -> 0xFFFF7A90.toInt()
+            Mode.GROOM -> 0xFFF5A623.toInt()
         }
         p.style = Paint.Style.STROKE
         p.strokeWidth = 1.5f
@@ -187,6 +205,7 @@ object CatSceneRenderer {
         elapsedMs: Long,
         mode: Mode = Mode.PLAY,
         skin: String = "nanobanana",
+        breed: String = "cheese_tabby",
     ) {
         p.reset()
         p.isAntiAlias = true
@@ -201,17 +220,8 @@ object CatSceneRenderer {
         }
         c.save()
         c.translate(-48f, -20f)
-        drawModeActor(c, p, elapsedMs, mode, overlayOnly = true)
+        VectorCatRenderer.drawActor(c, p, elapsedMs, mode, breed, overlayOnly = true)
         c.restore()
-    }
-
-    private fun drawModeActor(c: Canvas, p: Paint, elapsedMs: Long, mode: Mode, overlayOnly: Boolean) {
-        when (mode) {
-            Mode.PLAY -> drawPlayCat(c, p, elapsedMs, overlayOnly)
-            Mode.SLEEP -> drawSleepCat(c, p, elapsedMs)
-            Mode.WALK -> drawWalkCat(c, p, elapsedMs, overlayOnly)
-            Mode.HOSPITAL -> drawHospitalCat(c, p, elapsedMs, overlayOnly)
-        }
     }
 
     // ---------------- 0-NANO. 나노바나나 파츠 리깅 스킨 ----------------
@@ -228,6 +238,10 @@ object CatSceneRenderer {
             Mode.SLEEP -> drawNanoSleep(c, t)
             Mode.WALK -> drawNanoWalk(c, t, elapsedMs)
             Mode.HOSPITAL -> drawNanoHospital(c, t)
+            Mode.HOME -> drawNanoHome(c, t)
+            Mode.BATH -> drawNanoBath(c, t, elapsedMs)
+            Mode.EAT -> drawNanoEat(c, t)
+            Mode.GROOM -> drawNanoGroom(c, t)
             Mode.PLAY -> drawNanoPlay(c, t)
         }
     }
@@ -493,6 +507,86 @@ object CatSceneRenderer {
         c.restore()
 
         drawNanoPartPivoted(c, "heart", 186f, 42f + heartBob, 24f * heartScale, 22f * heartScale, 0.5f, 0.5f, 0f)
+    }
+
+    private fun drawNanoHome(c: Canvas, t: Float) {
+        val tailRot = 68f + sin(t * 2.0f) * 8f
+        val pomRot = sin(t * 2.4f) * 10f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x28191F28
+        c.drawOval(RectF(47f, 165f, 217f, 183f), p)
+        p.color = 0xFFD6A87C.toInt(); c.drawRoundRect(RectF(52f, 160f, 212f, 174f), 6f, 6f, p)
+        p.color = 0xFFC49263.toInt(); c.drawRoundRect(RectF(78f, 126f, 94f, 162f), 3f, 3f, p); c.drawRoundRect(RectF(172f, 126f, 188f, 162f), 3f, 3f, p)
+        p.color = 0xFFD6A87C.toInt(); c.drawRoundRect(RectF(56f, 114f, 212f, 128f), 6f, 6f, p)
+        p.color = 0xFFF5EBDC.toInt(); c.drawRoundRect(RectF(56f, 110f, 212f, 118f), 4f, 4f, p)
+        c.save(); c.rotate(pomRot, 200f, 126f)
+        p.color = 0xFF9CA3AF.toInt(); p.strokeWidth = 1.6f; c.drawLine(200f, 126f, 200f, 146f, p)
+        p.color = 0xFF59A5FF.toInt(); c.drawCircle(200f, 150f, 6.5f, p)
+        c.restore()
+        drawNanoPartPivoted(c, "tail", 178f, 98f, 38f, 50f, 0.18f, 0.88f, tailRot)
+        drawNanoTorso(c, 82f, 60f, 114f, 60f, 1f, 1f)
+        drawNanoPartPivoted(c, "leg_front", 102f, 108f, 16f, 36f, 0.50f, 0.18f, 80f, darken = true)
+        drawNanoPartPivoted(c, "leg_front", 120f, 110f, 16f, 36f, 0.50f, 0.18f, 84f)
+        drawNanoPartPivoted(c, "head", 108f, 76f, 100f, 81f, 0.52f, 0.86f, sin(t * 1.5f) * 2.5f)
+    }
+
+    private fun drawNanoBath(c: Canvas, t: Float, ms: Long) {
+        val tilt = sin(t * 2.5f) * 4f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x28191F28
+        c.drawOval(RectF(50f, 165f, 214f, 183f), p)
+        stroke(c, p, "M24,36 L44,36 L58,48", 0xFF94A3B8.toInt(), 4.5f)
+        c.save(); c.translate(62f, 52f); c.rotate(-30f)
+        p.color = 0xFFCBD5E1.toInt(); c.drawRoundRect(RectF(-10f, -5f, 10f, 5f), 4f, 4f, p); c.restore()
+        for (i in 0 until 4) {
+            val cyc = ((ms + i * 175L) % 700L) / 700f
+            p.color = Color.argb(((1f - cyc) * 210).toInt().coerceIn(40, 210), 96, 185, 255)
+            val dx = 66f + i * 9f + cyc * 14f; val dy = 60f + cyc * 48f
+            c.drawOval(RectF(dx - 1.7f, dy - 3.1f, dx + 1.7f, dy + 3.1f), p)
+        }
+        drawNanoTorso(c, 84f, 72f, 110f, 58f, 1f, 1f)
+        drawNanoPartPivoted(c, "head", 110f, 86f, 100f, 81f, 0.52f, 0.86f, tilt)
+        for ((fx, fy) in listOf(100f to 26f, 110f to 22f, 120f to 26f)) {
+            p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(fx, fy, 7.5f, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.3f; p.color = 0xFF93C5FD.toInt(); c.drawCircle(fx, fy, 7.5f, p)
+        }
+        p.style = Paint.Style.FILL; p.color = 0xFF8CC4FF.toInt()
+        c.drawRoundRect(RectF(56f, 114f, 210f, 168f), 20f, 20f, p)
+        p.color = 0xFFF8FAFC.toInt(); c.drawRoundRect(RectF(50f, 108f, 216f, 122f), 7f, 7f, p)
+        for (fx in listOf(72f, 92f, 112f, 134f, 156f)) {
+            p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(fx, 110f, 8.5f, p)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.3f; p.color = 0xFF93C5FD.toInt(); c.drawCircle(fx, 110f, 8.5f, p)
+        }
+        p.style = Paint.Style.FILL; p.color = 0xFFFFD43B.toInt()
+        c.drawOval(RectF(176f, 100f, 198f, 112f), p); c.drawCircle(182f, 98f, 5.5f, p)
+    }
+
+    private fun drawNanoEat(c: Canvas, t: Float) {
+        val nod = sin(t * 7f) * 5f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x28191F28; c.drawOval(RectF(86f, 159.5f, 202f, 176.5f), p)
+        p.color = 0xFFD98A3C.toInt(); c.drawOval(RectF(40f, 146f, 76f, 160f), p)
+        p.color = 0xFF59A5FF.toInt(); c.drawRoundRect(RectF(36f, 152f, 80f, 170f), 7f, 7f, p)
+        drawNanoPartPivoted(c, "leg_front", 108f, 127f, 17f, 41f, 0.50f, 0.18f, 6f, darken = true)
+        drawNanoPartPivoted(c, "tail", 184f, 122f, 40f, 52f, 0.18f, 0.88f, sin(t * 5.2f) * 14f)
+        drawNanoTorso(c, 85f, 98f, 114f, 60f, 1f, 1f)
+        drawNanoPartPivoted(c, "leg_hind", 174f, 127f, 25f, 44f, 0.50f, 0.22f, -6f)
+        drawNanoPartPivoted(c, "leg_front", 123f, 126f, 18f, 44f, 0.50f, 0.18f, -8f)
+        drawNanoPartPivoted(c, "head", 96f, 126f + nod * 0.4f, 100f, 81f, 0.52f, 0.86f, -14f + nod)
+        drawNanoPartPivoted(c, "heart", 142f, 42f - ((t * 14f) % 14f), 18f, 16f, 0.5f, 0.5f, 0f)
+    }
+
+    private fun drawNanoGroom(c: Canvas, t: Float) {
+        val pawRub = 112f + sin(t * 5.2f) * 10f
+        val headRot = -6f + sin(t * 5.2f) * 4f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.color = 0x28191F28; c.drawOval(RectF(58f, 161f, 206f, 179f), p)
+        p.color = 0xFFFFE4C4.toInt(); c.drawOval(RectF(64f, 140f, 200f, 168f), p)
+        drawNanoPartPivoted(c, "tail", 180f, 134f, 38f, 50f, 0.18f, 0.88f, 64f + sin(t * 2f) * 6f)
+        drawNanoTorso(c, 86f, 98f, 112f, 58f, 1f, 1f)
+        drawNanoPartPivoted(c, "leg_hind", 170f, 128f, 25f, 44f, 0.50f, 0.22f, -6f)
+        drawNanoPartPivoted(c, "head_sleep", 110f, 108f, 100f, 81f, 0.52f, 0.86f, headRot)
+        drawNanoPartPivoted(c, "leg_front", 118f, 124f, 18f, 42f, 0.50f, 0.18f, pawRub)
     }
 
     // ---------------- 1. 놀고 있는 치즈 (앞발 쪽 공 + 깃털 낚싯대) ----------------

@@ -18,6 +18,7 @@ final class FloatingCat: NSObject {
     private var frames: [CVPixelBuffer] = []
     private var animMode = "play"
     private var skin = "nanobanana"
+    private var breed = "cheese_tabby"
     private var index = 0
     private var timer: Timer?
     private let keepAlive = SilentKeepAlive()
@@ -36,6 +37,10 @@ final class FloatingCat: NSObject {
         case "walk", "산책", "산책 중": norm = "walk"
         case "hospital", "병원", "병원에 있어요": norm = "hospital"
         case "sleep", "잠", "자는 중", "자리 비움": norm = "sleep"
+        case "home", "집", "집에 있어요", "캣타워": norm = "home"
+        case "bath", "목욕", "목욕 중", "샤워": norm = "bath"
+        case "eat", "밥", "간식", "식사": norm = "eat"
+        case "groom", "그루밍", "세수": norm = "groom"
         default: norm = "play"
         }
         guard animMode != norm else { return }
@@ -50,13 +55,20 @@ final class FloatingCat: NSObject {
         rebuildFrames()
     }
 
+    func setBreed(_ raw: String) {
+        let norm = raw.isEmpty ? "cheese_tabby" : raw
+        guard breed != norm else { return }
+        breed = norm
+        rebuildFrames()
+    }
+
     private func rebuildFrames() {
         if skin == "nanobanana" {
             let key = "\(skin)_\(animMode)"
             if let cached = nanoCache[key], !cached.isEmpty {
                 frames = cached
             } else {
-                let built = Self.buildNanoFrames(mode: animMode)
+                let built = Self.buildNanoFrames(mode: animMode, skin: skin, breed: breed)
                 if !built.isEmpty {
                     nanoCache[key] = built
                     frames = built
@@ -65,7 +77,18 @@ final class FloatingCat: NSObject {
                 }
             }
         } else {
-            frames = classicFrames
+            let key = "classic_\(breed)_\(animMode)"
+            if let cached = nanoCache[key], !cached.isEmpty {
+                frames = cached
+            } else {
+                let built = Self.buildNanoFrames(mode: animMode, skin: "classic", breed: breed)
+                if !built.isEmpty {
+                    nanoCache[key] = built
+                    frames = built
+                } else {
+                    frames = classicFrames
+                }
+            }
         }
         if !frames.isEmpty {
             index = index % frames.count
@@ -157,8 +180,8 @@ final class FloatingCat: NSObject {
         return dict
     }()
 
-    private static func buildNanoFrames(mode: String) -> [CVPixelBuffer] {
-        guard nanoParts["torso"] != nil else { return [] }
+    private static func buildNanoFrames(mode: String, skin: String, breed: String) -> [CVPixelBuffer] {
+        if skin == "nanobanana" && nanoParts["torso"] == nil { return [] }
         let w = 240
         let h = 190
         let count = 24
@@ -188,7 +211,11 @@ final class FloatingCat: NSObject {
                 ctx.scaleBy(x: 1, y: -1)
                 ctx.setFillColor(red: 0.96, green: 0.97, blue: 0.98, alpha: 1)
                 ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-                drawNanoFrame(ctx: ctx, mode: mode, t: Double(i) * 0.1)
+                if skin == "nanobanana" {
+                    drawNanoFrame(ctx: ctx, mode: mode, t: Double(i) * 0.1)
+                } else {
+                    drawClassicPipFrame(ctx: ctx, mode: mode, breed: breed, t: Double(i) * 0.1)
+                }
             }
             CVPixelBufferUnlockBaseAddress(buf, [])
             out.append(buf)
@@ -270,6 +297,40 @@ final class FloatingCat: NSObject {
             drawPartCG(ctx, "head", wx: 110, wy: 108 + bob, dw: 100, dh: 81, px: 0.52, py: 0.86, rotDeg: sin(t * 2.5) * 4 - armRaise * 3.5)
             drawPartCG(ctx, "ball", wx: 62 + ballSlide, wy: 155, dw: 42, dh: 30, px: 0.42, py: 0.50, rotDeg: sin(t * 2.5) * -35)
         }
+    }
+
+    private static func pipPalette(_ breed: String) -> (fur: UIColor, fur2: UIColor, muzzle: UIColor, eye: UIColor) {
+        switch breed {
+        case "mackerel_tabby": return (UIColor(red: 0.60, green: 0.64, blue: 0.70, alpha: 1), UIColor(red: 0.28, green: 0.32, blue: 0.38, alpha: 1), UIColor(white: 0.97, alpha: 1), UIColor(red: 0.42, green: 0.80, blue: 0.47, alpha: 1))
+        case "tuxedo": return (UIColor(red: 0.15, green: 0.18, blue: 0.22, alpha: 1), UIColor(red: 0.08, green: 0.09, blue: 0.13, alpha: 1), .white, UIColor(red: 1, green: 0.79, blue: 0.28, alpha: 1))
+        case "siamese": return (UIColor(red: 0.95, green: 0.90, blue: 0.83, alpha: 1), UIColor(red: 0.29, green: 0.20, blue: 0.16, alpha: 1), UIColor(red: 0.29, green: 0.20, blue: 0.16, alpha: 1), UIColor(red: 0.30, green: 0.66, blue: 1, alpha: 1))
+        case "ragdoll": return (UIColor(red: 0.97, green: 0.96, blue: 0.95, alpha: 1), UIColor(red: 0.42, green: 0.33, blue: 0.27, alpha: 1), .white, UIColor(red: 0.31, green: 0.66, blue: 1, alpha: 1))
+        case "russian_blue": return (UIColor(red: 0.43, green: 0.48, blue: 0.55, alpha: 1), UIColor(red: 0.32, green: 0.37, blue: 0.44, alpha: 1), UIColor(red: 0.55, green: 0.60, blue: 0.67, alpha: 1), UIColor(red: 0.18, green: 0.80, blue: 0.44, alpha: 1))
+        case "bombay": return (UIColor(red: 0.12, green: 0.14, blue: 0.18, alpha: 1), UIColor(red: 0.07, green: 0.08, blue: 0.11, alpha: 1), UIColor(red: 0.17, green: 0.19, blue: 0.24, alpha: 1), UIColor(red: 1, green: 0.69, blue: 0.13, alpha: 1))
+        case "turkish_angora", "persian": return (UIColor(white: 0.99, alpha: 1), UIColor(red: 0.85, green: 0.88, blue: 0.92, alpha: 1), .white, UIColor(red: 0.23, green: 0.62, blue: 1, alpha: 1))
+        case "sphynx": return (UIColor(red: 0.95, green: 0.81, blue: 0.76, alpha: 1), UIColor(red: 0.79, green: 0.59, blue: 0.52, alpha: 1), UIColor(red: 0.98, green: 0.91, blue: 0.87, alpha: 1), UIColor(red: 0.30, green: 0.66, blue: 1, alpha: 1))
+        default: return (UIColor(red: 1, green: 0.66, blue: 0.25, alpha: 1), UIColor(red: 0.87, green: 0.49, blue: 0.11, alpha: 1), UIColor(red: 1, green: 0.96, blue: 0.90, alpha: 1), UIColor(red: 0.08, green: 0.11, blue: 0.14, alpha: 1))
+        }
+    }
+
+    private static func drawClassicPipFrame(ctx: CGContext, mode: String, breed: String, t: Double) {
+        let pal = pipPalette(breed)
+        let bob = CGFloat(sin(t * 3.0) * 3.0)
+        if mode == "bath" {
+            ctx.setFillColor(UIColor(red: 0.55, green: 0.77, blue: 1.0, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: 64, y: 118, width: 120, height: 48))
+        } else if mode == "home" {
+            ctx.setFillColor(UIColor(red: 0.84, green: 0.66, blue: 0.49, alpha: 1).cgColor)
+            ctx.fill(CGRect(x: 56, y: 126, width: 136, height: 12))
+        }
+        ctx.setFillColor(pal.fur.cgColor)
+        ctx.fillEllipse(in: CGRect(x: 92, y: 92 + bob, width: 96, height: 54))
+        ctx.fillEllipse(in: CGRect(x: 68, y: 58 + bob, width: 64, height: 52))
+        ctx.setFillColor(pal.muzzle.cgColor)
+        ctx.fillEllipse(in: CGRect(x: 84, y: 86 + bob, width: 30, height: 18))
+        ctx.setFillColor(pal.eye.cgColor)
+        ctx.fillEllipse(in: CGRect(x: 80, y: 74 + bob, width: 10, height: 12))
+        ctx.fillEllipse(in: CGRect(x: 108, y: 74 + bob, width: 10, height: 12))
     }
 
     private static func sampleBuffer(_ pb: CVPixelBuffer) -> CMSampleBuffer? {

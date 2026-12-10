@@ -78,10 +78,18 @@ namespace CatCamDesktop
         private TextBlock _skinBadgeNano;
         private CatVisualCanvas _skinPreviewClassic;
         private CatVisualCanvas _skinPreviewNano;
+        private TextBlock _skinClassicTitle;
+        private TextBlock _skinClassicDesc;
+        private readonly List<CatVisualCanvas> _breedCanvases = new List<CatVisualCanvas>();
+        private readonly Dictionary<string, Border> _breedCards = new Dictionary<string, Border>();
+        private readonly Dictionary<CatBreedGroup, Button> _groupBtns = new Dictionary<CatBreedGroup, Button>();
+        private Grid _breedGrid;
+        private CatBreedGroup _selectedGroup = CatBreedGroup.Tabby;
 
         public event Action RefreshHomeRequested;
         public event Action HiddenToTray;
         public event Action<CatSkin> SkinSelected;
+        public event Action<string> BreedSelected;
 
         public DashboardWindow(AppConfig cfg, FirebaseHomeClient fb, FloatingCatWindow catWin, LiveCameraHost camHost)
         {
@@ -157,11 +165,25 @@ namespace CatCamDesktop
             if (_previewCat != null) _previewCat.Mode = mode;
             if (_skinPreviewClassic != null) _skinPreviewClassic.Mode = mode;
             if (_skinPreviewNano != null) _skinPreviewNano.Mode = mode;
+            for (int i = 0; i < _breedCanvases.Count; i++)
+            {
+                _breedCanvases[i].Mode = mode;
+            }
         }
 
         public void ApplySkinUi(CatSkin skin)
         {
-            if (_previewCat != null) _previewCat.Skin = skin;
+            string activeBreed = string.IsNullOrEmpty(_cfg.CatBreed) ? "cheese_tabby" : _cfg.CatBreed;
+            CatBreedSpec bSpec = CatBreeds.ById(activeBreed);
+            if (_previewCat != null)
+            {
+                _previewCat.Skin = skin;
+                _previewCat.BreedId = activeBreed;
+            }
+            if (_skinPreviewClassic != null) _skinPreviewClassic.BreedId = activeBreed;
+            if (_skinClassicTitle != null) _skinClassicTitle.Text = "코드 벡터 · " + bSpec.Name;
+            if (_skinClassicDesc != null) _skinClassicDesc.Text = bSpec.Tagline;
+
             if (_skinCardClassic != null)
             {
                 bool isClassic = (skin == CatSkin.Classic);
@@ -183,6 +205,12 @@ namespace CatCamDesktop
                     _skinBadgeNano.Text = isNano ? "적용 중" : "이 스킨 쓰기";
                     _skinBadgeNano.Foreground = new SolidColorBrush(isNano ? TossBlueText : Ink500);
                 }
+            }
+            foreach (KeyValuePair<string, Border> kv in _breedCards)
+            {
+                bool picked = (skin == CatSkin.Classic) && string.Equals(kv.Key, bSpec.Id, StringComparison.OrdinalIgnoreCase);
+                kv.Value.BorderBrush = new SolidColorBrush(picked ? TossBlue : Color.FromRgb(0xE5, 0xE8, 0xEB));
+                kv.Value.BorderThickness = new Thickness(picked ? 2 : 1);
             }
         }
 
@@ -491,7 +519,8 @@ namespace CatCamDesktop
 
             CatAnimMode initMode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
             CatSkin initSkin = CatSkinHelper.Parse(_cfg.CatSkin);
-            _previewCat = new CatVisualCanvas { Width = 148, Height = 122, Mode = initMode, Skin = initSkin };
+            string initBreed = string.IsNullOrEmpty(_cfg.CatBreed) ? "cheese_tabby" : _cfg.CatBreed;
+            _previewCat = new CatVisualCanvas { Width = 148, Height = 122, Mode = initMode, Skin = initSkin, BreedId = initBreed };
             var catFrame = new Border
             {
                 Background = new SolidColorBrush(BgTile),
@@ -544,13 +573,7 @@ namespace CatCamDesktop
                 Margin = new Thickness(0, 14, 0, 8)
             });
 
-            var poseGrid = new Grid();
-            for (int i = 0; i < 4; i++) poseGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            AddPoseBtn(poseGrid, 0, "놀고 있음", CatAnimMode.Play);
-            AddPoseBtn(poseGrid, 1, "자는 중", CatAnimMode.Sleep);
-            AddPoseBtn(poseGrid, 2, "산책 중", CatAnimMode.Walk);
-            AddPoseBtn(poseGrid, 3, "병원", CatAnimMode.Hospital);
-            statusOuter.Children.Add(poseGrid);
+            statusOuter.Children.Add(BuildPoseRows());
 
             statusCard.Child = statusOuter;
             _homeTabPanel.Children.Add(statusCard);
@@ -690,41 +713,192 @@ namespace CatCamDesktop
                 Margin = new Thickness(0, 0, 0, 6)
             };
             skinIntroStack.Children.Add(poseTestLabel);
-            var skinPoseGrid = new Grid();
-            for (int i = 0; i < 4; i++) skinPoseGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            AddPoseBtn(skinPoseGrid, 0, "놀고 있음", CatAnimMode.Play);
-            AddPoseBtn(skinPoseGrid, 1, "자는 중", CatAnimMode.Sleep);
-            AddPoseBtn(skinPoseGrid, 2, "산책 중", CatAnimMode.Walk);
-            AddPoseBtn(skinPoseGrid, 3, "병원", CatAnimMode.Hospital);
-            skinIntroStack.Children.Add(skinPoseGrid);
+            skinIntroStack.Children.Add(BuildPoseRows());
 
             skinIntro.Child = skinIntroStack;
             _skinTabPanel.Children.Add(skinIntro);
 
-            _skinPreviewClassic = new CatVisualCanvas { Width = 148, Height = 122, Mode = initMode, Skin = CatSkin.Classic };
+            CatBreedSpec initBreedSpec = CatBreeds.ById(initBreed);
+            _skinPreviewClassic = new CatVisualCanvas { Width = 148, Height = 122, Mode = initMode, Skin = CatSkin.Classic, BreedId = initBreedSpec.Id };
             _skinCardClassic = BuildSkinOptionCard(
-                "오리지널 치즈 (코드 벡터)",
-                "처음 만든 깔끔한 코드 벡터 고양이 버전입니다.",
+                "코드 벡터 · " + initBreedSpec.Name,
+                initBreedSpec.Tagline,
                 _skinPreviewClassic,
                 CatSkin.Classic,
-                out _skinBadgeClassic
+                out _skinBadgeClassic,
+                out _skinClassicTitle,
+                out _skinClassicDesc
             );
             _skinTabPanel.Children.Add(_skinCardClassic);
 
-            _skinPreviewNano = new CatVisualCanvas { Width = 148, Height = 122, Mode = initMode, Skin = CatSkin.NanoBanana };
+            TextBlock unusedNanoTitle;
+            TextBlock unusedNanoDesc;
+            _skinPreviewNano = new CatVisualCanvas { Width = 148, Height = 122, Mode = initMode, Skin = CatSkin.NanoBanana, BreedId = initBreedSpec.Id };
             _skinCardNano = BuildSkinOptionCard(
                 "나노바나나 리깅 (파츠 관절)",
                 "머리·몸통·팔·다리·꼬리 파츠가 따로 움직이는 나노바나나 버전입니다.",
                 _skinPreviewNano,
                 CatSkin.NanoBanana,
-                out _skinBadgeNano
+                out _skinBadgeNano,
+                out unusedNanoTitle,
+                out unusedNanoDesc
             );
             _skinTabPanel.Children.Add(_skinCardNano);
+
+            // 품종별 코드 고양이 20종 카드
+            var breedCard = MakeCard();
+            var breedStack = new StackPanel();
+            breedStack.Children.Add(new TextBlock
+            {
+                Text = "품종별 코드 고양이 (20종)",
+                FontSize = 16,
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(Ink900)
+            });
+            breedStack.Children.Add(new TextBlock
+            {
+                Text = "원하는 품종을 누르면 바탕화면 위젯과 트레이 캐릭터가 바로 바뀝니다.",
+                FontSize = 12,
+                Foreground = new SolidColorBrush(Ink500),
+                Margin = new Thickness(0, 4, 0, 10)
+            });
+
+            var groupPanel = new WrapPanel { Margin = new Thickness(0, 0, 0, 10) };
+            CatBreedGroup[] allGroups = new CatBreedGroup[]
+            {
+                CatBreedGroup.Tabby, CatBreedGroup.Patterned, CatBreedGroup.Pointed, CatBreedGroup.Solid, CatBreedGroup.Specialty
+            };
+            for (int gi = 0; gi < allGroups.Length; gi++)
+            {
+                CatBreedGroup g = allGroups[gi];
+                var gb = new Button
+                {
+                    Content = CatBreeds.GroupLabel(g),
+                    Padding = new Thickness(10, 6, 10, 6),
+                    Margin = new Thickness(0, 0, 6, 6),
+                    BorderThickness = new Thickness(0),
+                    FontSize = 12,
+                    FontWeight = FontWeights.SemiBold,
+                    Cursor = Cursors.Hand
+                };
+                gb.Click += delegate { SelectBreedGroup(g); };
+                _groupBtns[g] = gb;
+                groupPanel.Children.Add(gb);
+            }
+            breedStack.Children.Add(groupPanel);
+
+            _breedGrid = new Grid();
+            _breedGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _breedGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(10) });
+            _breedGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _breedGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _breedGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(10) });
+            _breedGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            breedStack.Children.Add(_breedGrid);
+
+            breedCard.Child = breedStack;
+            _skinTabPanel.Children.Add(breedCard);
+            SelectBreedGroup(_selectedGroup);
 
             root.Children.Add(_skinTabPanel);
 
             SwitchTab(0);
             ApplySkinUi(initSkin);
+        }
+
+        private StackPanel BuildPoseRows()
+        {
+            var stack = new StackPanel();
+            var r1 = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+            for (int i = 0; i < 4; i++) r1.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            AddPoseBtn(r1, 0, "놀고 있음", CatAnimMode.Play);
+            AddPoseBtn(r1, 1, "자는 중", CatAnimMode.Sleep);
+            AddPoseBtn(r1, 2, "산책 중", CatAnimMode.Walk);
+            AddPoseBtn(r1, 3, "병원", CatAnimMode.Hospital);
+            stack.Children.Add(r1);
+
+            var r2 = new Grid();
+            for (int i = 0; i < 4; i++) r2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            AddPoseBtn(r2, 0, "캣타워", CatAnimMode.Home);
+            AddPoseBtn(r2, 1, "목욕·샤워", CatAnimMode.Bath);
+            AddPoseBtn(r2, 2, "밥·간식", CatAnimMode.Eat);
+            AddPoseBtn(r2, 3, "그루밍", CatAnimMode.Groom);
+            stack.Children.Add(r2);
+            return stack;
+        }
+
+        private void SelectBreedGroup(CatBreedGroup g)
+        {
+            _selectedGroup = g;
+            foreach (KeyValuePair<CatBreedGroup, Button> kv in _groupBtns)
+            {
+                bool active = (kv.Key == g);
+                kv.Value.Background = new SolidColorBrush(active ? TossBlueSoft : BgTile);
+                kv.Value.Foreground = new SolidColorBrush(active ? TossBlueText : Ink700);
+            }
+
+            for (int i = 0; i < _breedCanvases.Count; i++) _breedCanvases[i].DisposeTimer();
+            _breedCanvases.Clear();
+            _breedCards.Clear();
+            _breedGrid.Children.Clear();
+
+            List<CatBreedSpec> list = CatBreeds.InGroup(g);
+            CatAnimMode curMode = _previewCat != null ? _previewCat.Mode : CatAnimMode.Play;
+            for (int i = 0; i < list.Count; i++)
+            {
+                CatBreedSpec spec = list[i];
+                var canvas = new CatVisualCanvas { Width = 176, Height = 104, Mode = curMode, Skin = CatSkin.Classic, BreedId = spec.Id };
+                _breedCanvases.Add(canvas);
+
+                var inner = new StackPanel();
+                var frame = new Border
+                {
+                    Background = new SolidColorBrush(BgTile),
+                    CornerRadius = new CornerRadius(12),
+                    Padding = new Thickness(4),
+                    Child = canvas
+                };
+                inner.Children.Add(frame);
+                inner.Children.Add(new TextBlock
+                {
+                    Text = spec.Name,
+                    FontSize = 13.5,
+                    FontWeight = FontWeights.Bold,
+                    Foreground = new SolidColorBrush(Ink900),
+                    Margin = new Thickness(0, 8, 0, 2)
+                });
+                inner.Children.Add(new TextBlock
+                {
+                    Text = spec.Tagline,
+                    FontSize = 11,
+                    Foreground = new SolidColorBrush(Ink500),
+                    TextWrapping = TextWrapping.Wrap
+                });
+
+                var itemCard = new Border
+                {
+                    Background = new SolidColorBrush(BgCard),
+                    CornerRadius = new CornerRadius(16),
+                    Padding = new Thickness(10),
+                    BorderBrush = new SolidColorBrush(Color.FromRgb(0xE5, 0xE8, 0xEB)),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand,
+                    Child = inner
+                };
+                string capturedId = spec.Id;
+                itemCard.MouseLeftButtonUp += delegate
+                {
+                    if (BreedSelected != null) BreedSelected(capturedId);
+                };
+
+                int row = (i / 2) * 2;
+                int col = (i % 2) * 2;
+                Grid.SetRow(itemCard, row);
+                Grid.SetColumn(itemCard, col);
+                _breedGrid.Children.Add(itemCard);
+                _breedCards[spec.Id] = itemCard;
+            }
+            ApplySkinUi(CatSkinHelper.Parse(_cfg.CatSkin));
         }
 
         private void SwitchTab(int tabIndex)
@@ -739,7 +913,7 @@ namespace CatCamDesktop
             _tabSkinBtn.Foreground = new SolidColorBrush(isHome ? Ink500 : Ink900);
         }
 
-        private Border BuildSkinOptionCard(string title, string desc, CatVisualCanvas preview, CatSkin skin, out TextBlock badgeText)
+        private Border BuildSkinOptionCard(string title, string desc, CatVisualCanvas preview, CatSkin skin, out TextBlock badgeText, out TextBlock titleText, out TextBlock descText)
         {
             var card = MakeCard();
             card.Cursor = Cursors.Hand;
@@ -759,21 +933,23 @@ namespace CatCamDesktop
             grid.Children.Add(frame);
 
             var info = new StackPanel { Margin = new Thickness(16, 4, 0, 4), VerticalAlignment = VerticalAlignment.Center };
-            info.Children.Add(new TextBlock
+            titleText = new TextBlock
             {
                 Text = title,
                 FontSize = 15.5,
                 FontWeight = FontWeights.Bold,
                 Foreground = new SolidColorBrush(Ink900)
-            });
-            info.Children.Add(new TextBlock
+            };
+            info.Children.Add(titleText);
+            descText = new TextBlock
             {
                 Text = desc,
                 FontSize = 12.5,
                 Foreground = new SolidColorBrush(Ink500),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 6, 0, 12)
-            });
+            };
+            info.Children.Add(descText);
 
             badgeText = new TextBlock
             {

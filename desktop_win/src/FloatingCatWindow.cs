@@ -14,12 +14,14 @@ namespace CatCamDesktop
 
         public CatAnimMode Mode { get; set; }
         public CatSkin Skin { get; set; }
+        public string BreedId { get; set; }
         public bool IsHovered { get; set; }
 
         public CatVisualCanvas()
         {
             Mode = CatAnimMode.Play;
             Skin = CatSkin.NanoBanana;
+            BreedId = "cheese_tabby";
             RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.HighQuality);
             CompositionTarget.Rendering += OnRenderFrame;
         }
@@ -32,7 +34,7 @@ namespace CatCamDesktop
         protected override void OnRender(DrawingContext dc)
         {
             base.OnRender(dc);
-            _renderer.Draw(dc, ActualWidth, ActualHeight, Mode, Skin, _sw.Elapsed.TotalSeconds, IsHovered);
+            _renderer.Draw(dc, ActualWidth, ActualHeight, Mode, Skin, BreedId, _sw.Elapsed.TotalSeconds, IsHovered);
         }
 
         public void DisposeTimer()
@@ -60,6 +62,7 @@ namespace CatCamDesktop
         public event Action OpenCameraRequested;
         public event Action<CatAnimMode> ManualModeSelected;
         public event Action<CatSkin> SkinSelected;
+        public event Action<string> BreedSelected;
         public event Action ExitRequested;
 
         public FloatingCatWindow(AppConfig cfg)
@@ -81,6 +84,7 @@ namespace CatCamDesktop
             _canvas = new CatVisualCanvas();
             _canvas.Mode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
             _canvas.Skin = CatSkinHelper.Parse(_cfg.CatSkin);
+            _canvas.BreedId = string.IsNullOrEmpty(_cfg.CatBreed) ? "cheese_tabby" : _cfg.CatBreed;
             root.Children.Add(_canvas);
 
             // 마우스 올릴 때만 살짝 보이는 상태 말풍선 (평소엔 완전 투명 고양이만 보임)
@@ -226,16 +230,34 @@ namespace CatCamDesktop
             menu.Items.Add(MakeItem("실시간 카메라 보기", delegate { if (OpenCameraRequested != null) OpenCameraRequested(); }));
             menu.Items.Add(new Separator());
 
-            var modeMenu = new MenuItem { Header = "고양이 모습 바꾸기" };
+            var modeMenu = new MenuItem { Header = "고양이 모습 바꾸기 (8종)" };
             modeMenu.Items.Add(MakeItem("놀고 있음 (실타래 공)", delegate { PickMode(CatAnimMode.Play); }));
             modeMenu.Items.Add(MakeItem("자는 중 (쿠션·Zzz)", delegate { PickMode(CatAnimMode.Sleep); }));
             modeMenu.Items.Add(MakeItem("산책 중 (하네스·나비)", delegate { PickMode(CatAnimMode.Walk); }));
             modeMenu.Items.Add(MakeItem("병원 (넥카라·반창고)", delegate { PickMode(CatAnimMode.Hospital); }));
+            modeMenu.Items.Add(MakeItem("캣타워 휴식 (집)", delegate { PickMode(CatAnimMode.Home); }));
+            modeMenu.Items.Add(MakeItem("목욕·샤워 중", delegate { PickMode(CatAnimMode.Bath); }));
+            modeMenu.Items.Add(MakeItem("밥·간식 먹는 중", delegate { PickMode(CatAnimMode.Eat); }));
+            modeMenu.Items.Add(MakeItem("그루밍 (세수)", delegate { PickMode(CatAnimMode.Groom); }));
             menu.Items.Add(modeMenu);
 
             var skinMenu = new MenuItem { Header = "고양이 스킨 바꾸기" };
-            skinMenu.Items.Add(MakeItem("오리지널 고양이 (코드 벡터)", delegate { PickSkin(CatSkin.Classic); }));
             skinMenu.Items.Add(MakeItem("나노바나나 리깅 (파츠 에디션)", delegate { PickSkin(CatSkin.NanoBanana); }));
+            CatBreedGroup[] groups = new CatBreedGroup[]
+            {
+                CatBreedGroup.Tabby, CatBreedGroup.Patterned, CatBreedGroup.Pointed, CatBreedGroup.Solid, CatBreedGroup.Specialty
+            };
+            for (int gi = 0; gi < groups.Length; gi++)
+            {
+                var grpItem = new MenuItem { Header = "코드 벡터 · " + CatBreeds.GroupLabel(groups[gi]) };
+                var breeds = CatBreeds.InGroup(groups[gi]);
+                for (int bi = 0; bi < breeds.Count; bi++)
+                {
+                    string bid = breeds[bi].Id;
+                    grpItem.Items.Add(MakeItem(breeds[bi].Name, delegate { PickBreed(bid); }));
+                }
+                skinMenu.Items.Add(grpItem);
+            }
             menu.Items.Add(skinMenu);
 
             var topItem = new MenuItem { Header = "항상 다른 창 위에 띄우기", IsCheckable = true, IsChecked = _cfg.Topmost };
@@ -262,6 +284,17 @@ namespace CatCamDesktop
         private void PickSkin(CatSkin skin)
         {
             if (SkinSelected != null) SkinSelected(skin);
+        }
+
+        private void PickBreed(string breedId)
+        {
+            if (BreedSelected != null) BreedSelected(breedId);
+        }
+
+        public void SetBreed(string breedId)
+        {
+            _canvas.BreedId = breedId;
+            _canvas.InvalidateVisual();
         }
 
         private static MenuItem MakeItem(string header, Action click)

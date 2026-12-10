@@ -103,15 +103,20 @@ namespace CatCamDesktop
 
         public void Draw(DrawingContext dc, double width, double height, CatAnimMode mode, double tSec, bool hovered)
         {
-            Draw(dc, width, height, mode, CatSkin.NanoBanana, tSec, hovered);
+            Draw(dc, width, height, mode, CatSkin.NanoBanana, "cheese_tabby", tSec, hovered);
         }
 
         public void Draw(DrawingContext dc, double width, double height, CatAnimMode mode, CatSkin skin, double tSec, bool hovered)
         {
+            Draw(dc, width, height, mode, skin, "cheese_tabby", tSec, hovered);
+        }
+
+        public void Draw(DrawingContext dc, double width, double height, CatAnimMode mode, CatSkin skin, string breedId, double tSec, bool hovered)
+        {
             if (width <= 0 || height <= 0) return;
             if (skin == CatSkin.Classic)
             {
-                ClassicRenderer.Draw(dc, width, height, mode, tSec, hovered);
+                VectorCatRenderer.Draw(dc, width, height, mode, breedId, tSec, hovered);
                 return;
             }
 
@@ -136,6 +141,18 @@ namespace CatCamDesktop
                     break;
                 case CatAnimMode.Hospital:
                     DrawHospitalRig(dc, tSec);
+                    break;
+                case CatAnimMode.Home:
+                    DrawHomeRig(dc, tSec);
+                    break;
+                case CatAnimMode.Bath:
+                    DrawBathRig(dc, tSec);
+                    break;
+                case CatAnimMode.Eat:
+                    DrawEatRig(dc, tSec);
+                    break;
+                case CatAnimMode.Groom:
+                    DrawGroomRig(dc, tSec);
                     break;
                 case CatAnimMode.Play:
                 default:
@@ -305,6 +322,99 @@ namespace CatCamDesktop
             dc.Pop();
 
             DrawPartPivoted(dc, "heart", 186, 42 + heartBob, 24 * heartScale, 22 * heartScale, 0.5, 0.5, 0);
+        }
+
+        // ---------------- 5~8. 캣타워 · 목욕 · 식사 · 그루밍 나노바나나 리깅 ----------------
+
+        private void DrawHomeRig(DrawingContext dc, double t)
+        {
+            double tailRot = 68.0 + Math.Sin(t * 2.0) * 8.0;
+            double pomRot = Math.Sin(t * 2.4) * 10.0;
+            dc.DrawEllipse(ShadowBrush, null, new Point(132, 174), 85, 9);
+
+            Brush woodL = FreezeBrush(Color.FromRgb(0xD6, 0xA8, 0x7C));
+            Brush woodM = FreezeBrush(Color.FromRgb(0xC4, 0x92, 0x63));
+            Brush creamTop = FreezeBrush(Color.FromRgb(0xF5, 0xEB, 0xDC));
+            dc.DrawRoundedRectangle(woodL, null, new Rect(52, 160, 160, 14), 6, 6);
+            dc.DrawRoundedRectangle(woodM, null, new Rect(78, 126, 16, 36), 3, 3);
+            dc.DrawRoundedRectangle(woodM, null, new Rect(172, 126, 16, 36), 3, 3);
+            dc.DrawRoundedRectangle(woodL, null, new Rect(56, 114, 156, 14), 6, 6);
+            dc.DrawRoundedRectangle(creamTop, null, new Rect(56, 110, 156, 8), 4, 4);
+
+            dc.PushTransform(new RotateTransform(pomRot, 200, 126));
+            dc.DrawLine(FreezePen(FreezeBrush(Color.FromRgb(0x9C, 0xA3, 0xAF)), 1.6), new Point(200, 126), new Point(200, 146));
+            dc.DrawEllipse(FreezeBrush(Color.FromRgb(0x59, 0xA5, 0xFF)), null, new Point(200, 150), 6.5, 6.5);
+            dc.Pop();
+
+            DrawPartPivoted(dc, "tail", 178, 98, 38, 50, 0.18, 0.88, tailRot);
+            DrawTorso(dc, 82, 60, 114, 60, 1.0, 1.0);
+            DrawPartPivoted(dc, "leg_front", 102, 108, 16, 36, 0.50, 0.18, 80.0, darken: true);
+            DrawPartPivoted(dc, "leg_front", 120, 110, 16, 36, 0.50, 0.18, 84.0);
+            DrawPartPivoted(dc, "head", 108, 76, 100, 81, 0.52, 0.86, Math.Sin(t * 1.5) * 2.5);
+        }
+
+        private void DrawBathRig(DrawingContext dc, double t)
+        {
+            double tilt = Math.Sin(t * 2.5) * 4.0;
+            dc.DrawEllipse(ShadowBrush, null, new Point(132, 174), 82, 9);
+
+            dc.DrawGeometry(null, FreezePen(FreezeBrush(Color.FromRgb(0x94, 0xA3, 0xB8)), 4.5), Geometry.Parse("M24,36 L44,36 L58,48"));
+            dc.PushTransform(new TranslateTransform(62, 52));
+            dc.PushTransform(new RotateTransform(-30));
+            dc.DrawRoundedRectangle(FreezeBrush(Color.FromRgb(0xCB, 0xD5, 0xE1)), null, new Rect(-10, -5, 20, 10), 4, 4);
+            dc.Pop();
+            dc.Pop();
+
+            long ms = (long)(t * 1000.0);
+            for (int i = 0; i < 4; i++)
+            {
+                double cyc = ((ms + i * 175) % 700) / 700.0;
+                byte a = (byte)Math.Max(40, Math.Min(210, (int)((1 - cyc) * 210)));
+                dc.DrawEllipse(FreezeBrush(Color.FromArgb(a, 96, 185, 255)), null, new Point(66 + i * 9.0 + cyc * 14, 60 + cyc * 48), 1.7, 3.1);
+            }
+
+            DrawTorso(dc, 84, 72, 110, 58, 1.0, 1.0);
+            DrawPartPivoted(dc, "head", 110, 86, 100, 81, 0.52, 0.86, tilt);
+            Pen foamPen = FreezePen(FreezeBrush(Color.FromRgb(0x93, 0xC5, 0xFD)), 1.3);
+            dc.DrawEllipse(WhiteBrush, foamPen, new Point(100, 26), 7.5, 7.5);
+            dc.DrawEllipse(WhiteBrush, foamPen, new Point(110, 22), 7.5, 7.5);
+            dc.DrawEllipse(WhiteBrush, foamPen, new Point(120, 26), 7.5, 7.5);
+
+            dc.DrawRoundedRectangle(FreezeBrush(Color.FromRgb(0x8C, 0xC4, 0xFF)), null, new Rect(56, 114, 154, 54), 20, 20);
+            dc.DrawRoundedRectangle(FreezeBrush(Color.FromRgb(0xF8, 0xFA, 0xFC)), foamPen, new Rect(50, 108, 166, 14), 7, 7);
+            double[] fxs = new double[] { 72, 92, 112, 134, 156 };
+            for (int i = 0; i < 5; i++) dc.DrawEllipse(WhiteBrush, foamPen, new Point(fxs[i], 110), 8.5, 8.5);
+            dc.DrawEllipse(FreezeBrush(Color.FromRgb(0xFF, 0xD4, 0x3B)), null, new Point(187, 106), 11, 6);
+            dc.DrawEllipse(FreezeBrush(Color.FromRgb(0xFF, 0xD4, 0x3B)), null, new Point(182, 98), 5.5, 5.5);
+        }
+
+        private void DrawEatRig(DrawingContext dc, double t)
+        {
+            double nod = Math.Sin(t * 7.0) * 5.0;
+            dc.DrawEllipse(ShadowBrush, null, new Point(144, 168), 58, 8.5);
+            dc.DrawEllipse(FreezeBrush(Color.FromRgb(0xD9, 0x8A, 0x3C)), null, new Point(58, 153), 18, 7);
+            dc.DrawRoundedRectangle(FreezeBrush(Color.FromRgb(0x59, 0xA5, 0xFF)), null, new Rect(36, 152, 44, 18), 7, 7);
+
+            DrawPartPivoted(dc, "leg_front", 108, 127, 17, 41, 0.50, 0.18, 6.0, darken: true);
+            DrawPartPivoted(dc, "tail", 184, 122, 40, 52, 0.18, 0.88, Math.Sin(t * 5.2) * 14.0);
+            DrawTorso(dc, 85, 98, 114, 60, 1.0, 1.0);
+            DrawPartPivoted(dc, "leg_hind", 174, 127, 25, 44, 0.50, 0.22, -6.0);
+            DrawPartPivoted(dc, "leg_front", 123, 126, 18, 44, 0.50, 0.18, -8.0);
+            DrawPartPivoted(dc, "head", 96, 126 + nod * 0.4, 100, 81, 0.52, 0.86, -14.0 + nod);
+            DrawPartPivoted(dc, "heart", 142, 42 - ((t * 14.0) % 14.0), 18, 16, 0.5, 0.5, 0);
+        }
+
+        private void DrawGroomRig(DrawingContext dc, double t)
+        {
+            double pawRub = 112.0 + Math.Sin(t * 5.2) * 10.0;
+            double headRot = -6.0 + Math.Sin(t * 5.2) * 4.0;
+            dc.DrawEllipse(ShadowBrush, null, new Point(132, 170), 74, 9);
+            dc.DrawEllipse(FreezeBrush(Color.FromRgb(0xFF, 0xE4, 0xC4)), null, new Point(132, 154), 68, 14);
+            DrawPartPivoted(dc, "tail", 180, 134, 38, 50, 0.18, 0.88, 64.0 + Math.Sin(t * 2.0) * 6.0);
+            DrawTorso(dc, 86, 98, 112, 58, 1.0, 1.0);
+            DrawPartPivoted(dc, "leg_hind", 170, 128, 25, 44, 0.50, 0.22, -6.0);
+            DrawPartPivoted(dc, "head_sleep", 110, 108, 100, 81, 0.52, 0.86, headRot);
+            DrawPartPivoted(dc, "leg_front", 118, 124, 18, 42, 0.50, 0.18, pawRub);
         }
 
         // ---------------- 공통 파츠 배치 헬퍼 ----------------

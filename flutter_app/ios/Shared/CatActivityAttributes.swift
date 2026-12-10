@@ -20,10 +20,12 @@ struct CatActivityAttributes: ActivityAttributes {
         var since: Date
         /// 가족이 기록 탭에서 고른 지금 상태 (예: "산책 중"). 있으면 감지 문구 대신 이걸 보여준다.
         var petStatus: String? = nil
-        /// 애니메이션 동작 모드 (play / sleep / walk / hospital).
+        /// 애니메이션 동작 모드 (play / sleep / walk / hospital / home / bath / eat / groom).
         var animMode: String = "play"
         /// 고양이 스킨 (classic / nanobanana).
         var skin: String = "nanobanana"
+        /// 코드 벡터 품종 ID (cheese_tabby .. sphynx).
+        var breed: String = "cheese_tabby"
     }
 
     var catName: String

@@ -37,6 +37,9 @@ enum NativeBridge {
         case "setCatSkin":
             CatLiveActivityDemo.shared.setSkin(call.arguments as? String ?? "nanobanana")
             result(nil)
+        case "setCatBreed":
+            CatLiveActivityDemo.shared.setBreed(call.arguments as? String ?? "cheese_tabby")
+            result(nil)
         case "liveActivityRunning":
             result(CatLiveActivityDemo.shared.running)
         case "startLiveActivity":

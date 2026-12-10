@@ -33,6 +33,7 @@ final class CatLiveActivityDemo {
     private var napping = false
     private var animMode = "play"
     private var skin = "nanobanana"
+    private var breed = "cheese_tabby"
     private var since = Date()
     /// 기록 탭의 지금 상태 (Flutter → NativeBridge.setPetStatus).
     private var pet: (text: String, since: Date, by: String)?
@@ -77,6 +78,10 @@ final class CatLiveActivityDemo {
         case "walk", "산책", "산책 중": norm = "walk"
         case "hospital", "병원", "병원에 있어요": norm = "hospital"
         case "sleep", "잠", "자는 중", "자리 비움": norm = "sleep"
+        case "home", "집", "집에 있어요", "캣타워": norm = "home"
+        case "bath", "목욕", "목욕 중", "샤워": norm = "bath"
+        case "eat", "밥", "간식", "식사": norm = "eat"
+        case "groom", "그루밍", "세수": norm = "groom"
         default: norm = "play"
         }
         animMode = norm
@@ -91,6 +96,14 @@ final class CatLiveActivityDemo {
         guard skin != norm else { return }
         skin = norm
         FloatingCat.shared.setSkin(norm)
+        if running { push() }
+    }
+
+    func setBreed(_ raw: String) {
+        let norm = raw.isEmpty ? "cheese_tabby" : raw
+        guard breed != norm else { return }
+        breed = norm
+        FloatingCat.shared.setBreed(norm)
         if running { push() }
     }
 
@@ -113,13 +126,29 @@ final class CatLiveActivityDemo {
         s.frame = frame
         s.animMode = animMode
         s.skin = skin
+        s.breed = breed
         if !napping {
-            if animMode == "walk" {
+            switch animMode {
+            case "walk":
                 s.message = "치즈가 산책 중이에요"
                 s.detail = "하네스 산책"
-            } else if animMode == "hospital" {
+            case "hospital":
                 s.message = "치즈가 병원 진료를 받고 있어요"
                 s.detail = "넥카라 회복 중"
+            case "home":
+                s.message = "치즈가 캣타워에서 쉬고 있어요"
+                s.detail = "집에서 휴식 중"
+            case "bath":
+                s.message = "치즈가 거품 목욕 중이에요"
+                s.detail = "샤워·목욕 중"
+            case "eat":
+                s.message = "치즈가 밥을 맛있게 먹고 있어요"
+                s.detail = "식사·간식 시간"
+            case "groom":
+                s.message = "치즈가 예쁘게 그루밍 중이에요"
+                s.detail = "세수·단장 중"
+            default:
+                break
             }
         }
         if let pet {

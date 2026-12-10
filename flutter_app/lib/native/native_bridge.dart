@@ -39,6 +39,9 @@ abstract final class NativeBridge {
   /// 고양이 스킨(classic / nanobanana)을 위젯·오버레이·Live Activity에 반영한다.
   static Future<void> setCatSkin(String skin) => _call<void>('setCatSkin', skin);
 
+  /// 코드 벡터 고양이 품종(cheese_tabby .. sphynx)을 위젯·오버레이·Live Activity에 반영한다.
+  static Future<void> setCatBreed(String breedId) => _call<void>('setCatBreed', breedId);
+
   // ---- 안드로이드: 감지 상태·위젯·Live Update·떠다니는 고양이 ----
 
   static Future<CatStatus> status() async {
@@ -123,6 +126,7 @@ class CatStatus {
     this.snapshotVersion = 0,
     this.animMode = 'play',
     this.catSkin = 'nanobanana',
+    this.catBreed = 'cheese_tabby',
   });
 
   factory CatStatus.fromMap(Map<Object?, Object?> m) => CatStatus(
@@ -135,6 +139,7 @@ class CatStatus {
         snapshotVersion: (m['snapshotVersion'] as num?)?.toInt() ?? 0,
         animMode: (m['animMode'] as String?) ?? 'play',
         catSkin: (m['catSkin'] as String?) ?? 'nanobanana',
+        catBreed: (m['catBreed'] as String?) ?? 'cheese_tabby',
       );
 
   final bool detected;
@@ -146,6 +151,7 @@ class CatStatus {
   final int snapshotVersion;
   final String animMode;
   final String catSkin;
+  final String catBreed;
 }
 
 /// "방금 전", "3분 전" 같은 상대 시간.
