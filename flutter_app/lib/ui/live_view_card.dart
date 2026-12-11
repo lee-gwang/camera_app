@@ -409,8 +409,8 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
             const SizedBox(width: 10),
             Expanded(
               child: FilledButton(
-                onPressed: (_connecting || _inCooldown) ? null : _connect,
-                child: Text(_connecting ? '연결 중…' : '연결'),
+                onPressed: (_connected || _connecting || _inCooldown) ? null : _connect,
+                child: Text(_connected ? '연결됨' : (_connecting ? '연결 중…' : '연결')),
               ),
             ),
           ],
@@ -443,8 +443,16 @@ class _TalkButtonState extends State<TalkButton> {
   Future<void> _start() async {
     if (!widget.enabled || _talking) return;
     if (!await Permission.microphone.isGranted) {
-      final ok = (await Permission.microphone.request()).isGranted;
-      if (mounted) showToast(context, ok ? '이제 버튼을 누르고 있는 동안 말하면 돼요' : '말하기를 쓰려면 마이크 권한이 필요해요');
+      final status = await Permission.microphone.request();
+      if (!mounted) return;
+      if (status.isGranted) {
+        showToast(context, '이제 버튼을 누르고 있는 동안 말하면 돼요');
+      } else if (status.isPermanentlyDenied || status.isRestricted) {
+        showToast(context, '마이크 권한이 꺼져 있어요. 설정에서 허용해 주세요');
+        unawaited(openAppSettings());
+      } else {
+        showToast(context, '말하기를 쓰려면 마이크 권한이 필요해요');
+      }
       return;
     }
     setState(() => _talking = true);

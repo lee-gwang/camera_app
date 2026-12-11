@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Net.Http;
 using System.Security.Cryptography;
@@ -544,8 +545,19 @@ namespace CatCamDesktop
             var arrVal = GetDictObj(wrap, "arrayValue");
             if (arrVal == null) return null;
             object vals;
-            if (!arrVal.TryGetValue("values", out vals)) return null;
-            return vals as object[];
+            if (!arrVal.TryGetValue("values", out vals) || vals == null) return null;
+            var arr = vals as object[];
+            if (arr != null) return arr;
+            var list = vals as ArrayList;
+            if (list != null) return list.ToArray();
+            var enumerable = vals as IEnumerable;
+            if (enumerable != null)
+            {
+                var items = new List<object>();
+                foreach (object item in enumerable) items.Add(item);
+                return items.ToArray();
+            }
+            return null;
         }
 
         private static string ReadFsString(Dictionary<string, object> fields, string key)

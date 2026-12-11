@@ -117,6 +117,18 @@ abstract final class NativeBridge {
   static Future<String?> saveVideoToGallery(String filePath) =>
       _call<String>('saveVideoToGallery', filePath);
 
+  /// 로컬 MP4 영상의 첫 대표 프레임을 작은 JPEG Base64 썸네일로 추출한다 (안드로이드 카메라 폰용).
+  static Future<String?> extractVideoThumbnail(String filePath) {
+    if (!Platform.isAndroid) return Future.value(null);
+    return _call<String>('extractVideoThumbnail', filePath);
+  }
+
+  /// 안드로이드 12+에서 WebRTC 말하기 소리가 수화기(earpiece)로 빠지지 않도록 외부 스피커를 강제 지정한다.
+  static Future<void> forceSpeakerphone(bool on) {
+    if (!Platform.isAndroid) return Future.value();
+    return _call<void>('forceSpeakerphone', on);
+  }
+
   static Future<void> stopPetDetection() {
     if (!supportsPetDetection) return Future.value();
     return _call<void>('stopPetDetection');
@@ -136,6 +148,8 @@ abstract final class NativeBridge {
   }
 
   // ---- iOS: Live Activity·PIP ----
+
+  static Future<bool> supportsLiveActivity() async => await _call<bool>('supportsLiveActivity') ?? false;
 
   static Future<bool> liveActivityRunning() async => await _call<bool>('liveActivityRunning') ?? false;
 

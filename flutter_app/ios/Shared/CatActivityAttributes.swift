@@ -4,6 +4,7 @@ import Foundation
 /// 앱과 위젯 확장이 같이 쓰는 Live Activity 데이터.
 /// 지금은 앱의 테스트 버튼이 가짜 상태를 넣는다. 나중에 카메라 폰이 고양이를 감지하면
 /// 같은 ContentState를 (푸시나 앱에서) 갱신하고, 감지 사진은 별도 필드로 붙이면 된다.
+@available(iOS 16.1, *)
 struct CatActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         enum Mood: String, Codable, Hashable { case play, nap }
@@ -32,6 +33,7 @@ struct CatActivityAttributes: ActivityAttributes {
     var cameraName: String
 }
 
+@available(iOS 16.1, *)
 extension CatActivityAttributes.ContentState {
     static func play(pose: Int, since: Date) -> Self {
         .init(mood: .play, pose: pose, message: "치즈가 장난감이랑 놀고 있어요",

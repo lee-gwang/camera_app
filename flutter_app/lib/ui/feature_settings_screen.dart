@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../app_config.dart';
 import '../native/native_bridge.dart';
@@ -28,6 +29,7 @@ class _FeatureSettingsScreenState extends State<FeatureSettingsScreen> with Widg
   CatAnimMode _animMode = CatAnimMode.play;
 
   // 아이폰 네이티브 상태 (떠다니는 치즈는 iOS 미지원이므로 항상 꺼짐/비활성화)
+  bool _iosLiveSupported = true;
   bool _iosLiveRunning = false;
   String? _iosLiveMsg;
 
@@ -62,9 +64,13 @@ class _FeatureSettingsScreenState extends State<FeatureSettingsScreen> with Widg
         _animMode = CatAnimMode.fromKey(s.animMode);
       });
     } else {
-      final r = await NativeBridge.liveActivityRunning();
+      final supported = await NativeBridge.supportsLiveActivity();
+      final r = supported ? await NativeBridge.liveActivityRunning() : false;
       if (!mounted) return;
-      setState(() => _iosLiveRunning = r);
+      setState(() {
+        _iosLiveSupported = supported;
+        _iosLiveRunning = r;
+      });
     }
   }
 
@@ -165,9 +171,11 @@ class _FeatureSettingsScreenState extends State<FeatureSettingsScreen> with Widg
                     },
                     footer: _floating
                         ? _AnimModeSelectorInline(
-                            current: pairing.aiDeveloperMode ? CatAnimMode.fromKey(_androidStatus.animMode) : _animMode,
+                            current: (AppConfig.showDevTools && pairing.aiDeveloperMode)
+                                ? CatAnimMode.fromKey(_androidStatus.animMode)
+                                : _animMode,
                             aiEnabled: pairing.aiEnabled,
-                            aiDeveloperMode: pairing.aiDeveloperMode,
+                            aiDeveloperMode: AppConfig.showDevTools && pairing.aiDeveloperMode,
                             onSelect: _selectAnimMode,
                           )
                         : null,
@@ -192,22 +200,34 @@ class _FeatureSettingsScreenState extends State<FeatureSettingsScreen> with Widg
                     graphic: TossGraphicKind.liveActivity,
                     title: '잠금화면 실시간 알림',
                     subtitle: _androidStatus.liveUpdateEnabled
-                        ? '잠금화면과 상단 상태 칩으로 치즈 상태를 보여줘요'
-                        : '꺼짐 · 잠금화면에 실시간 알림을 띄우지 않아요',
+                        ? '켜짐 · 안드로이드 버전·기기 설정에 따라 잠금화면 알림 카드 또는 상단 상태 칩으로 다르게 보일 수 있어요'
+                        : '꺼짐 · 안드로이드 버전·기기 설정에 따라 잠금화면 알림 카드 또는 상단 상태 칩으로 다르게 보일 수 있어요',
                     value: _androidStatus.liveUpdateEnabled,
                     onInfo: () => showFeatureInfoPreview(context, FeatureInfoKind.lockScreen),
                     onChanged: (on) async {
+                      if (on) {
+                        var status = await Permission.notification.status;
+                        if (!status.isGranted) {
+                          status = await Permission.notification.request();
+                        }
+                        if (!status.isGranted) {
+                          await NativeBridge.openNotificationSettings();
+                          return;
+                        }
+                      }
                       await NativeBridge.setLiveUpdateEnabled(on);
                       _refreshNative();
                     },
-                    footer: _androidStatus.liveUpdateEnabled && !_canPromote
+                    footer: _androidStatus.liveUpdateEnabled
                         ? Padding(
                             padding: const EdgeInsets.only(top: 12),
                             child: SizedBox(
                               width: double.infinity,
                               child: OutlinedButton(
                                 onPressed: NativeBridge.openNotificationSettings,
-                                child: const Text('상태 칩 표시 권한 허용하기'),
+                                child: Text(
+                                  _canPromote ? '잠금화면 알림 설정 열기' : '상태 칩 표시 권한 허용하기',
+                                ),
                               ),
                             ),
                           )
@@ -224,16 +244,29 @@ class _FeatureSettingsScreenState extends State<FeatureSettingsScreen> with Widg
                     onInfo: () => showFeatureInfoPreview(context, FeatureInfoKind.homeWidget),
                     onAction: NativeBridge.pinWidget,
                   ),
-                  const SizedBox(height: 12),
+                  if (AppConfig.showDevTools) ...[
+                    const SizedBox(height: 12),
 
-                  // 5. 안드로이드 감지 장면 미리보기
-                  _FeatureActionCard(
-                    graphic: TossGraphicKind.catMascot,
-                    title: '감지 장면 테스트',
-                    subtitle: _androidStatus.detected ? '현재 치즈 감지 상태로 표시 중이에요' : '현재 자리 비움 상태로 표시 중이에요',
-                    buttonLabel: '미리보기',
+                    // 5. 안드로이드 감지 장면 미리보기 (테스트/dev 빌드 전용)
+                    _FeatureActionCard(
+                      graphic: TossGraphicKind.catMascot,
+                      title: '감지 장면 테스트',
+                      subtitle: _androidStatus.detected ? '현재 치즈 감지 상태로 표시 중이에요' : '현재 자리 비움 상태로 표시 중이에요',
+                      buttonLabel: '미리보기',
+                      onInfo: () => showFeatureInfoPreview(context, FeatureInfoKind.lockScreen),
+                      onAction: () => _showAndroidPreviewSheet(context),
+                    ),
+                  ],
+                ] else if (!_iosLiveSupported) ...[
+                  _FeatureToggleCard(
+                    graphic: TossGraphicKind.liveActivity,
+                    title: '잠금화면 실시간 현황',
+                    subtitle: 'iOS 16.2 이상에서만 사용할 수 있어요',
+                    badgeText: '미지원',
+                    value: false,
+                    enabled: false,
                     onInfo: () => showFeatureInfoPreview(context, FeatureInfoKind.lockScreen),
-                    onAction: () => _showAndroidPreviewSheet(context),
+                    onChanged: null,
                   ),
                 ] else ...[
                   _FeatureToggleCard(
@@ -263,7 +296,7 @@ class _FeatureSettingsScreenState extends State<FeatureSettingsScreen> with Widg
                         });
                       }
                     },
-                    footer: _iosLiveRunning
+                    footer: AppConfig.showDevTools && _iosLiveRunning
                         ? Padding(
                             padding: const EdgeInsets.only(top: 12),
                             child: SizedBox(
@@ -404,94 +437,84 @@ class _FeatureToggleCard extends StatelessWidget {
       color: TossColors.tileGray,
       borderRadius: BorderRadius.circular(20),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: canToggle ? () => onChanged!(!value) : null,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Opacity(
-                    opacity: enabled ? 1.0 : 0.45,
-                    child: Container(
-                      width: 44,
-                      height: 44,
-                      decoration: BoxDecoration(
-                        color: TossColors.white,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      alignment: Alignment.center,
-                      child: TossGraphic(graphic, size: 28),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Opacity(
+                  opacity: enabled ? 1.0 : 0.45,
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: TossColors.white,
+                      borderRadius: BorderRadius.circular(14),
                     ),
+                    alignment: Alignment.center,
+                    child: TossGraphic(graphic, size: 28),
                   ),
-                  const SizedBox(width: 13),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Flexible(
+                ),
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              title,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: enabled ? TossColors.ink900 : TossColors.ink500,
+                                letterSpacing: -0.25,
+                              ),
+                            ),
+                          ),
+                          if (badgeText != null) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: TossColors.border,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
                               child: Text(
-                                title,
-                                style: TextStyle(
-                                  fontSize: 16,
+                                badgeText!,
+                                style: const TextStyle(
+                                  fontSize: 11,
                                   fontWeight: FontWeight.w700,
-                                  color: enabled ? TossColors.ink900 : TossColors.ink500,
-                                  letterSpacing: -0.25,
+                                  color: TossColors.ink600,
                                 ),
                               ),
                             ),
-                            if (badgeText != null) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                                decoration: BoxDecoration(
-                                  color: TossColors.border,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  badgeText!,
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.w700,
-                                    color: TossColors.ink600,
-                                  ),
-                                ),
-                              ),
-                            ],
                           ],
-                        ),
-                        const SizedBox(height: 3),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                subtitle,
-                                style: const TextStyle(fontSize: 12.5, color: TossColors.ink500, height: 1.35),
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            _InfoIconButton(onTap: onInfo),
-                          ],
-                        ),
-                      ],
-                    ),
+                          const SizedBox(width: 2),
+                          _InfoIconButton(onTap: onInfo),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: const TextStyle(fontSize: 12.5, color: TossColors.ink500, height: 1.35),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Switch(
-                    value: enabled ? value : false,
-                    onChanged: canToggle ? onChanged : null,
-                  ),
-                ],
-              ),
-              ?footer,
-            ],
-          ),
+                ),
+                const SizedBox(width: 14),
+                Switch(
+                  value: enabled ? value : false,
+                  onChanged: canToggle ? onChanged : null,
+                ),
+              ],
+            ),
+            ?footer,
+          ],
         ),
       ),
     );
@@ -583,15 +606,18 @@ class _InfoIconButton extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-        color: TossColors.white,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: const Padding(
-            padding: EdgeInsets.all(4),
-            child: Icon(Icons.info_outline_rounded, size: 16, color: TossColors.ink500),
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        customBorder: const CircleBorder(),
+        child: Padding(
+          padding: const EdgeInsets.all(7),
+          child: Container(
+            padding: const EdgeInsets.all(4),
+            decoration: const BoxDecoration(
+              color: TossColors.white,
+              shape: BoxShape.circle,
+            ),
+            child: const Icon(Icons.info_outline_rounded, size: 16, color: TossColors.ink500),
           ),
         ),
       );

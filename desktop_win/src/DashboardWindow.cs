@@ -657,14 +657,17 @@ namespace CatCamDesktop
             _chkAiDevMode = new CheckBox
             {
                 Content = "개발자 AI 모드 (AI 감지만 연동 · 미감지 시 기본 산책)",
-                IsChecked = _cfg.AiDeveloperMode,
+                IsChecked = EnvConfig.ShowDevTools && _cfg.AiDeveloperMode,
                 FontSize = 13.5,
                 Foreground = new SolidColorBrush(Ink700),
                 Margin = new Thickness(0, 0, 0, 12)
             };
             _chkAiDevMode.Checked += delegate { SetAiDevMode(true); };
             _chkAiDevMode.Unchecked += delegate { SetAiDevMode(false); };
-            setStack.Children.Add(_chkAiDevMode);
+            if (EnvConfig.ShowDevTools)
+            {
+                setStack.Children.Add(_chkAiDevMode);
+            }
 
             setStack.Children.Add(new TextBlock
             {

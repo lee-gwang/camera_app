@@ -1,6 +1,11 @@
 # 냥캠 개발 TODO
 
 ## 진행 중
+- [ ] **[우선순위 상] 행동 푸시 알림 구현 (iOS · 안드로이드 공용)**
+  - 현재 `설정 > 기능 설정 > 행동 푸시 알림` 토글만 저장되고 실제 알림 발송 미연동 상태
+  - 앱 종료 상태에서도 수신 + 잠금화면 실시간 현황(Live Activity / Live Update) 자동 갱신까지 포함해 FCM + APNs(+ Cloud Functions) 연동 설계 및 구현
+- [ ] **크로스 플랫폼(iOS · 안드로이드 · Windows PC) 충돌/호환성 점검 루틴 유지**
+  - 기능 추가·수정 시 Firestore 스키마, WebRTC DataChannel 프로토콜, 상태 우선순위, `APP_ENV`가 3개 플랫폼 간 충돌하지 않는지 항상 교차 검사 (`.agents/skills/catcam-qa-checklist/SKILL.md` 반영 완료)
 - [ ] iOS 라이브 액티비티: 빌드 14로 고양이가 1초마다 움직이는지 실기기 확인
 - [ ] (위가 되면) 테스트용 가짜 고양이 대신 실제 감지 사진으로 교체
 - [ ] 가족 구성원 참여 시 내 기존 데이터·집 유지 구조 정리 (다른 가족 들어가면서 내 것도 유지하는 흐름이 복잡해서 추후 깔끔하게 재설계)
@@ -14,6 +19,7 @@
 - [x] 개인정보처리방침·이용약관·지원 페이지 작성 (`hosting/privacy/`, `hosting/terms/`, `hosting/support/`) 및 설정 화면 링크 연결
   - [ ] `hosting/site-config.js`와 `flutter_app/lib/app_config.dart`의 `supportEmail`을 실제 운영 이메일로 교체 후 Firebase Hosting 배포
 - [x] 릴리스/정식(`prod`) 빌드에서 개발자 전용 옵션(`개발자 AI 모드` 등) 숨기기 (`AppConfig.showDevTools` + `APP_ENV=dev|prod` 분리 완료)
+  - [x] 안드로이드 전용 `감지 장면 테스트`, iOS `놀기/낮잠 전환` 테스트 버튼, PC `개발자 AI 모드`도 `showDevTools` 조건 추가해 정식(`prod`) 빌드에서 숨기기 완료
 - [ ] Firebase 요금제 Blaze 전환 검토 및 Google Cloud 예산 알림(Budget Alert, 예: \$10 / \$30) 설정
 - [x] Firebase Crashlytics 연동 (무료 · Flutter/Dart 비정상 종료 자동 수집)
 - [ ] 스토어 등록 · 심사 준비

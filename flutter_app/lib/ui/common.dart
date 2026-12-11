@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../home/home_store.dart';
 import '../pairing/pair_info.dart';
@@ -88,9 +91,27 @@ class _QrScanScreenState extends State<QrScanScreen> {
       );
 }
 
+/// QR 스캔 전 카메라 권한을 확인한다. 영구 거절(또는 iOS 거절) 상태면 바로 앱 설정 창으로 보낸다.
+Future<bool> _ensureCameraPermissionForQr(BuildContext context) async {
+  var status = await Permission.camera.status;
+  if (!status.isGranted) {
+    status = await Permission.camera.request();
+  }
+  if (status.isGranted) return true;
+  if (!context.mounted) return false;
+  if (status.isPermanentlyDenied || status.isRestricted) {
+    showToast(context, '카메라 권한이 꺼져 있어요. 설정에서 허용해 주세요');
+    unawaited(openAppSettings());
+  } else {
+    showToast(context, 'QR 코드를 찍으려면 카메라 권한이 필요해요');
+  }
+  return false;
+}
+
 /// QR을 찍어 카메라를 추가하거나(카메라 연동 QR) 가족에 들어간다(가족 초대 QR).
 /// 실패하면 사람이 읽을 문구, 성공·취소면 null.
 Future<String?> scanAndAddCamera(BuildContext context, {String title = '카메라 폰의 QR을 찍어주세요'}) async {
+  if (!await _ensureCameraPermissionForQr(context) || !context.mounted) return null;
   final raw = await Navigator.push<String>(context, MaterialPageRoute(builder: (_) => QrScanScreen(title: title)));
   if (raw == null || !context.mounted) return null;
   return handleScannedLink(raw, context: context);
@@ -98,6 +119,7 @@ Future<String?> scanAndAddCamera(BuildContext context, {String title = '카메�
 
 /// PC 화면에 뜬 QR(catcam://pc?...)을 찍고 확인 팝업 후 읽기 전용 뷰어로 연결한다.
 Future<({bool ok, String message})?> scanAndConnectPc(BuildContext context) async {
+  if (!await _ensureCameraPermissionForQr(context) || !context.mounted) return null;
   final raw = await Navigator.push<String>(
     context,
     MaterialPageRoute(builder: (_) => const QrScanScreen(title: 'PC 화면의 QR을 찍어주세요')),

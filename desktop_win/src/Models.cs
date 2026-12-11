@@ -352,6 +352,16 @@ namespace CatCamDesktop
     {
         public static string ProjectId = "";
         public static string ApiKey = "";
+        public static string AppEnv = "prod";
+
+        public static bool ShowDevTools
+        {
+            get
+            {
+                return string.Equals(AppEnv, "dev", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(AppEnv, "test", StringComparison.OrdinalIgnoreCase);
+            }
+        }
 
         public static bool Load(string exeDir)
         {
@@ -377,6 +387,7 @@ namespace CatCamDesktop
                     if (key == "FIREBASE_PROJECT_ID") ProjectId = val;
                     else if (key == "FIREBASE_ANDROID_API_KEY" && string.IsNullOrEmpty(ApiKey)) ApiKey = val;
                     else if (key == "FIREBASE_WEB_API_KEY" && !string.IsNullOrEmpty(val)) ApiKey = val;
+                    else if (key == "APP_ENV" && !string.IsNullOrEmpty(val)) AppEnv = val;
                 }
                 if (!string.IsNullOrEmpty(ProjectId) && !string.IsNullOrEmpty(ApiKey)) return true;
             }

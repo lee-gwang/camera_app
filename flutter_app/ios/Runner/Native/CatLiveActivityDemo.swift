@@ -24,6 +24,7 @@ enum RtcAudio {
 /// 테스트용: 가짜 "치즈 감지" 상태로 Live Activity를 띄우고, 1초마다 frame을 올려서
 /// 위젯이 목업 애니메이션 10컷(scene0~9 등)을 차례로 보여주게 한다.
 /// 앱을 닫아도(홈으로 나가도) 계속 넘기도록 무음 오디오로 백그라운드에서 깨어 있는다.
+@available(iOS 16.2, *)
 @MainActor
 final class CatLiveActivityDemo {
     static let shared = CatLiveActivityDemo()

@@ -4,7 +4,13 @@ import android.Manifest
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
+import android.util.Base64
+import java.io.ByteArrayOutputStream
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -84,6 +90,16 @@ class MainActivity : FlutterActivity() {
                     val path = call.arguments as? String
                     val err = withContext(Dispatchers.IO) { saveVideoToGallery(context, path) }
                     result.success(err)
+                }
+                "forceSpeakerphone" -> {
+                    val on = call.arguments as? Boolean ?: true
+                    forceSpeakerphone(context, on)
+                    result.success(null)
+                }
+                "extractVideoThumbnail" -> lifecycleScope.launch {
+                    val path = call.arguments as? String
+                    val b64 = withContext(Dispatchers.IO) { extractVideoThumbnail(path) }
+                    result.success(b64)
                 }
                 "stopPetDetection" -> {
                     PetDetector.stop()
@@ -227,6 +243,50 @@ class MainActivity : FlutterActivity() {
             "isViewerMode" to s.isViewerMode,
             "aiDeveloperMode" to s.aiDeveloperMode,
         )
+    }
+
+    private fun extractVideoThumbnail(path: String?): String? {
+        if (path.isNullOrBlank()) return null
+        val file = File(path)
+        if (!file.exists()) return null
+        val retriever = MediaMetadataRetriever()
+        return runCatching {
+            retriever.setDataSource(path)
+            val raw = retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: return@runCatching null
+            val targetW = 180
+            val scale = if (raw.width > targetW) targetW.toFloat() / raw.width.toFloat() else 1f
+            val targetH = (raw.height * scale).toInt().coerceAtLeast(1)
+            val scaled = if (scale < 1f) Bitmap.createScaledBitmap(raw, targetW, targetH, true) else raw
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 65, out)
+            if (scaled !== raw) scaled.recycle()
+            raw.recycle()
+            Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+        }.getOrNull().also {
+            runCatching { retriever.release() }
+        }
+    }
+
+    private fun forceSpeakerphone(context: Context, on: Boolean) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                if (on) {
+                    val speaker = am.availableCommunicationDevices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    }
+                    if (speaker != null) {
+                        am.setCommunicationDevice(speaker)
+                    }
+                } else {
+                    am.clearCommunicationDevice()
+                }
+            }
+            @Suppress("DEPRECATION")
+            am.isSpeakerphoneOn = on
+        }
     }
 
     private fun saveVideoToGallery(context: Context, path: String?): String? {

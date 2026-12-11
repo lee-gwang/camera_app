@@ -23,35 +23,47 @@ enum NativeBridge {
         case "setPetStatus":
             let m = call.arguments as? [String: Any]
             let ms = (m?["since"] as? NSNumber)?.doubleValue ?? 0
-            if let kind = m?["kind"] as? String, !kind.isEmpty {
-                CatLiveActivityDemo.shared.setMode(kind)
+            if #available(iOS 16.2, *) {
+                if let kind = m?["kind"] as? String, !kind.isEmpty {
+                    CatLiveActivityDemo.shared.setMode(kind)
+                }
+                CatLiveActivityDemo.shared.setPet(
+                    text: m?["text"] as? String,
+                    since: Date(timeIntervalSince1970: ms / 1000),
+                    by: m?["by"] as? String ?? ""
+                )
             }
-            CatLiveActivityDemo.shared.setPet(
-                text: m?["text"] as? String,
-                since: Date(timeIntervalSince1970: ms / 1000),
-                by: m?["by"] as? String ?? ""
-            )
             result(nil)
         case "setAnimMode":
-            CatLiveActivityDemo.shared.setMode(call.arguments as? String ?? "play")
+            if #available(iOS 16.2, *) {
+                CatLiveActivityDemo.shared.setMode(call.arguments as? String ?? "play")
+            }
             result(nil)
         case "setCatSkin":
-            CatLiveActivityDemo.shared.setSkin(call.arguments as? String ?? "nanobanana")
+            if #available(iOS 16.2, *) {
+                CatLiveActivityDemo.shared.setSkin(call.arguments as? String ?? "nanobanana")
+            }
             result(nil)
         case "setCatBreed":
-            CatLiveActivityDemo.shared.setBreed(call.arguments as? String ?? "cheese_tabby")
+            if #available(iOS 16.2, *) {
+                CatLiveActivityDemo.shared.setBreed(call.arguments as? String ?? "cheese_tabby")
+            }
             result(nil)
         case "setViewerMode":
             let viewerOn = call.arguments as? Bool ?? false
             Task { @MainActor in
-                await CatLiveActivityDemo.shared.setViewerMode(viewerOn)
+                if #available(iOS 16.2, *) {
+                    await CatLiveActivityDemo.shared.setViewerMode(viewerOn)
+                }
                 FloatingCat.shared.setViewerMode(viewerOn)
                 result(nil)
             }
         case "setAiDeveloperMode":
             let devOn = call.arguments as? Bool ?? false
             Task { @MainActor in
-                CatLiveActivityDemo.shared.setAiDeveloperMode(devOn)
+                if #available(iOS 16.2, *) {
+                    CatLiveActivityDemo.shared.setAiDeveloperMode(devOn)
+                }
                 FloatingCat.shared.setAiDeveloperMode(devOn)
                 result(nil)
             }
@@ -60,20 +72,42 @@ enum NativeBridge {
             let detected = m?["detected"] as? Bool ?? false
             let mode = m?["mode"] as? String ?? "walk"
             Task { @MainActor in
-                CatLiveActivityDemo.shared.updateAiDetection(detected: detected, mode: mode)
+                if #available(iOS 16.2, *) {
+                    CatLiveActivityDemo.shared.updateAiDetection(detected: detected, mode: mode)
+                }
                 FloatingCat.shared.updateAiDetection(detected: detected, mode: mode)
                 result(nil)
             }
+        case "supportsLiveActivity":
+            if #available(iOS 16.2, *) {
+                result(true)
+            } else {
+                result(false)
+            }
         case "liveActivityRunning":
-            result(CatLiveActivityDemo.shared.running)
+            if #available(iOS 16.2, *) {
+                result(CatLiveActivityDemo.shared.running)
+            } else {
+                result(false)
+            }
         case "startLiveActivity":
-            Task { @MainActor in result(await CatLiveActivityDemo.shared.start()) }
+            if #available(iOS 16.2, *) {
+                Task { @MainActor in result(await CatLiveActivityDemo.shared.start()) }
+            } else {
+                result("iOS 16.2 이상에서만 지원해요")
+            }
         case "toggleLiveActivityNap":
-            CatLiveActivityDemo.shared.toggleNap()
+            if #available(iOS 16.2, *) {
+                CatLiveActivityDemo.shared.toggleNap()
+            }
             result(nil)
         case "stopLiveActivity":
-            Task { @MainActor in
-                await CatLiveActivityDemo.shared.stop()
+            if #available(iOS 16.2, *) {
+                Task { @MainActor in
+                    await CatLiveActivityDemo.shared.stop()
+                    result(nil)
+                }
+            } else {
                 result(nil)
             }
         case "getAppFilesDir":

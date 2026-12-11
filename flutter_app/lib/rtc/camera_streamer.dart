@@ -110,6 +110,12 @@ class CameraStreamer {
     };
 
     final gathered = Rtc.watchGathering(pc);
+    pc.onTrack = (event) {
+      if (!identical(_peers[viewerId], pc)) return;
+      if (event.track.kind == 'audio') {
+        unawaited(Rtc.useSpeakerForTalk());
+      }
+    };
     pc.onConnectionState = (state) {
       // 이미 다른 연결로 바뀐 뷰어의 옛 연결 소식은 무시.
       if (!identical(_peers[viewerId], pc)) return;
@@ -200,6 +206,19 @@ class CameraStreamer {
           dc.send(RTCDataChannelMessage(jsonEncode({
             'type': 'clip_list_res',
             'days': days,
+          })));
+        }
+        return;
+      }
+      if (type == 'clip_delete') {
+        final id = (map['id'] as String?) ?? '';
+        final day = (map['day'] as String?) ?? '';
+        final ok = await MemoryStore.instance.deleteCameraClip(day, id);
+        if (dc.state == RTCDataChannelState.RTCDataChannelOpen) {
+          dc.send(RTCDataChannelMessage(jsonEncode({
+            'type': 'clip_delete_res',
+            'id': id,
+            'ok': ok,
           })));
         }
         return;

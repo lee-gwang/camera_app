@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../app_config.dart';
 import '../native/native_bridge.dart';
 import 'pair_info.dart';
 
@@ -78,7 +79,10 @@ class PairingStore extends ChangeNotifier {
     cameraName = _p.getString(_kCameraName) ?? defaultCameraName;
     members = _parseMembers(_p.getString(_kMembers));
     aiEnabled = _p.getBool(_kAiEnabled) ?? true;
-    aiDeveloperMode = _p.getBool(_kAiDevMode) ?? false;
+    aiDeveloperMode = AppConfig.showDevTools && (_p.getBool(_kAiDevMode) ?? false);
+    if (!AppConfig.showDevTools) {
+      unawaited(NativeBridge.setAiDeveloperMode(false));
+    }
     behaviorNotifEnabled = _p.getBool(_kBehaviorNotifEnabled) ?? false;
     catSkin = normalizeSkin(_p.getString(_kCatSkin));
     catBreed = _p.getString(_kCatBreed) ?? 'cheese_tabby';

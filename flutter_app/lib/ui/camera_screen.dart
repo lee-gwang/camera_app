@@ -17,6 +17,7 @@ import '../rtc/cloud_signaling.dart';
 import '../rtc/lan_signaling_server.dart';
 import '../rtc/rtc.dart';
 import '../rtc/signaling.dart';
+import 'cat_scene.dart';
 import 'common.dart';
 import 'toss_design.dart';
 
@@ -150,11 +151,11 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
       cameraName: store.cameraName,
     ));
 
-    // 이벤트 발생 시 10초 MP4 클립을 공기계 로컬에 저장하고 오늘 날짜 1문서에 메타데이터 추가
-    unawaited(_recordAndPublishClip(mode, nowMs));
+    // 이벤트 발생 시 10초 MP4 클립을 공기계 로컬에 저장하고 오늘 날짜 목록에 메타데이터 추가
+    unawaited(_recordAndPublishClip(mode, nowMs, summary: summary));
   }
 
-  Future<void> _recordAndPublishClip(String mode, int atMs) async {
+  Future<void> _recordAndPublishClip(String mode, int atMs, {String summary = ''}) async {
     final dt = DateTime.fromMillisecondsSinceEpoch(atMs);
     final dayKey = MemoryStore.dayKeyOf(dt);
     final clipId = '${dayKey.replaceAll('-', '')}_${atMs}_$mode';
@@ -162,7 +163,8 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     final recorded = await _streamer.recordEventClip(file, duration: const Duration(seconds: 10));
     if (recorded == null || !mounted) return;
     final size = await recorded.length();
-    final label = _behaviorText.isNotEmpty ? _behaviorText : mode;
+    final thumb = await NativeBridge.extractVideoThumbnail(recorded.path) ?? '';
+    final label = summary.isNotEmpty ? summary : CatAnimMode.fromKey(mode).badgeLabel;
     await MemoryStore.instance.registerCameraClip(
       MemoryClip(
         id: clipId,
@@ -173,6 +175,7 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
         cameraName: store.cameraName,
         durationSec: 10,
         sizeBytes: size,
+        thumbBase64: thumb,
       ),
     );
   }
@@ -230,7 +233,13 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     final status = await Permission.camera.request();
     if (!mounted) return;
     setState(() => _granted = status.isGranted);
-    if (!status.isGranted) return;
+    if (!status.isGranted) {
+      if (status.isPermanentlyDenied || status.isRestricted) {
+        showToast(context, '카메라 권한이 꺼져 있어요. 설정에서 허용해 주세요');
+        unawaited(openAppSettings());
+      }
+      return;
+    }
 
     _ip = await Rtc.localIpv4();
     _streamer.onPeerState = (id, state) {

@@ -21,6 +21,7 @@ class MemoryClip {
     required this.cameraName,
     this.durationSec = 10,
     this.sizeBytes = 0,
+    this.thumbBase64 = '',
   });
 
   factory MemoryClip.fromJson(Map<String, dynamic> j) => MemoryClip(
@@ -32,6 +33,7 @@ class MemoryClip {
         cameraName: (j['cam'] as String?) ?? '거실',
         durationSec: (j['dur'] as num?)?.toInt() ?? 10,
         sizeBytes: (j['sz'] as num?)?.toInt() ?? 0,
+        thumbBase64: (j['th'] as String?) ?? '',
       );
 
   Map<String, dynamic> toJson() => {
@@ -43,6 +45,7 @@ class MemoryClip {
         'cam': cameraName,
         'dur': durationSec,
         'sz': sizeBytes,
+        if (thumbBase64.isNotEmpty) 'th': thumbBase64,
       };
 
   final String id;
@@ -53,6 +56,7 @@ class MemoryClip {
   final String cameraName;
   final int durationSec;
   final int sizeBytes;
+  final String thumbBase64;
 }
 
 /// 추억(이벤트 영상 클립) 저장소 — 방법 B (Firestore 목록 저장 0회, WebRTC DataChannel P2P 전용).
@@ -230,6 +234,23 @@ class MemoryStore extends ChangeNotifier {
       await pruneOldCameraClips();
     } catch (e) {
       debugPrint('MemoryStore.registerCameraClip failed: $e');
+    }
+  }
+
+  /// 카메라 폰: 특정 클립의 로컬 MP4 파일과 `index.json` 항목을 삭제한다.
+  Future<bool> deleteCameraClip(String dayKey, String clipId) async {
+    if (dayKey.isEmpty || clipId.isEmpty) return false;
+    try {
+      final file = await cameraClipFile(dayKey, clipId);
+      if (await file.exists()) await file.delete();
+      final existing = await readCameraDayClips(dayKey);
+      final filtered = existing.where((c) => c.id != clipId).toList();
+      final idxFile = await _cameraIndexFile(dayKey);
+      await idxFile.writeAsString(jsonEncode(filtered.map((e) => e.toJson()).toList()));
+      return true;
+    } catch (e) {
+      debugPrint('MemoryStore.deleteCameraClip failed: $e');
+      return false;
     }
   }
 
@@ -421,6 +442,95 @@ class MemoryStore extends ChangeNotifier {
       if (await f.exists()) await f.delete();
       final meta = await _viewerMetaFile(clip.day, clip.id);
       if (await meta.exists()) await meta.delete();
+    }
+    notifyListeners();
+  }
+
+  /// 뷰어 폰: 카메라 폰에 저장된 원본 클립과 목록을 WebRTC DataChannel(`clip_delete`)로 삭제하고 로컬 복사본도 함께 지운다.
+  Future<String?> deleteClipFromCamera({
+    required PairInfo? camera,
+    required String viewerId,
+    required String viewerName,
+    required MemoryClip clip,
+  }) async {
+    // 내 폰에 받아둔 복사본이 있으면 먼저 지운다.
+    await deleteLocalClip(clip);
+
+    if (camera == null) {
+      _removeClipFromMemory(clip);
+      return null;
+    }
+
+    RTCPeerConnection? pc;
+    RTCDataChannel? dc;
+    try {
+      pc = await createPeerConnection(Rtc.config);
+      dc = await pc.createDataChannel('catcam-clip', RTCDataChannelInit()..ordered = true);
+
+      final done = Completer<String?>();
+      dc.onDataChannelState = (state) {
+        if (state == RTCDataChannelState.RTCDataChannelOpen) {
+          dc?.send(RTCDataChannelMessage(jsonEncode({
+            'type': 'clip_delete',
+            'id': clip.id,
+            'day': clip.day,
+          })));
+        } else if (state == RTCDataChannelState.RTCDataChannelClosed && !done.isCompleted) {
+          done.complete('카메라 연결이 끊겨 삭제하지 못했어요');
+        }
+      };
+
+      dc.onMessage = (msg) {
+        if (done.isCompleted || msg.isBinary) return;
+        try {
+          final map = jsonDecode(msg.text) as Map<String, dynamic>;
+          final type = map['type'] as String?;
+          if (type == 'clip_delete_res') {
+            final ok = map['ok'] == true;
+            done.complete(ok ? null : '카메라에서 영상을 삭제하지 못했어요');
+          } else if (type == 'clip_error') {
+            done.complete((map['message'] as String?) ?? '카메라에서 영상을 삭제하지 못했어요');
+          }
+        } catch (e) {
+          if (!done.isCompleted) done.complete('삭제 응답 오류: $e');
+        }
+      };
+
+      final gathered = Rtc.watchGathering(pc);
+      await pc.setLocalDescription(await pc.createOffer());
+      final offerSdp = await Rtc.localSdpAfterGathering(pc, gathered);
+
+      final res = await CloudSignaling.exchange(
+        info: camera,
+        viewerId: '$viewerId-dc',
+        viewerName: viewerName,
+        offer: offerSdp,
+        device: 'ClipDelete',
+      );
+      await pc.setRemoteDescription(RTCSessionDescription(res.answer, 'answer'));
+
+      final err = await done.future.timeout(
+        const Duration(seconds: 15),
+        onTimeout: () => '카메라 응답이 없어 삭제하지 못했어요',
+      );
+      if (err == null) {
+        _removeClipFromMemory(clip);
+      }
+      return err;
+    } catch (e) {
+      return '삭제 실패: $e';
+    } finally {
+      try {
+        await dc?.close();
+        await pc?.close();
+      } catch (_) {}
+    }
+  }
+
+  void _removeClipFromMemory(MemoryClip clip) {
+    final list = _clipsByDay[clip.day];
+    if (list != null) {
+      _clipsByDay[clip.day] = list.where((c) => c.id != clip.id).toList();
     }
     notifyListeners();
   }

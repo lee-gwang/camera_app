@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
@@ -100,6 +103,21 @@ class _MemoriesScreenState extends State<MemoriesScreen> {
     }
   }
 
+  Future<void> _deleteClip(MemoryClip clip) async {
+    final err = await _memories.deleteClipFromCamera(
+      camera: _activeCamera?.info,
+      viewerId: _pairing.viewerId(),
+      viewerName: _pairing.myName,
+      clip: clip,
+    );
+    if (!mounted) return;
+    if (err != null) {
+      showToast(context, err);
+    } else {
+      showToast(context, '기록을 삭제했어요');
+    }
+  }
+
   Future<void> _saveToGallery(MemoryClip clip) async {
     final path = _memories.localPathOf(clip.id);
     if (path == null) return;
@@ -107,6 +125,9 @@ class _MemoriesScreenState extends State<MemoriesScreen> {
     if (!mounted) return;
     if (err != null) {
       showToast(context, err);
+      if (err.contains('권한')) {
+        unawaited(openAppSettings());
+      }
     } else {
       showToast(context, '갤러리에 영상을 저장했어요');
     }
@@ -269,41 +290,61 @@ class _MemoriesScreenState extends State<MemoriesScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: downloaded ? TossColors.blueSoft : TossColors.tileGray,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                    child: Text(
-                      mode.badgeLabel,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: downloaded ? TossColors.blueText : TossColors.ink700,
-                      ),
-                    ),
+                  _ClipThumbnail(
+                    thumbBase64: clip.thumbBase64,
+                    downloaded: downloaded,
+                    onTap: downloaded ? () => _openPlayer(clip) : null,
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      title,
-                      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: TossColors.ink900),
-                      overflow: TextOverflow.ellipsis,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: downloaded ? TossColors.blueSoft : TossColors.tileGray,
+                                borderRadius: BorderRadius.circular(99),
+                              ),
+                              child: Text(
+                                mode.badgeLabel,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: downloaded ? TossColors.blueText : TossColors.ink700,
+                                ),
+                              ),
+                            ),
+                            const Spacer(),
+                            if (downloaded)
+                              const Text(
+                                '앱에 저장됨',
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: TossColors.green),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          title,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: TossColors.ink900),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${_timeLabel(clip.atMs)} · ${clip.cameraName} · ${clip.durationSec}초${sizeText.isNotEmpty ? ' · $sizeText' : ''}',
+                          style: const TextStyle(fontSize: 12, color: TossColors.ink500),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
                     ),
                   ),
-                  if (downloaded)
-                    const Text(
-                      '앱에 저장됨',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: TossColors.green),
-                    ),
                 ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '${_timeLabel(clip.atMs)} · ${clip.cameraName} · ${clip.durationSec}초${sizeText.isNotEmpty ? ' · $sizeText' : ''}',
-                style: const TextStyle(fontSize: 12.5, color: TossColors.ink500),
               ),
               const SizedBox(height: 12),
               if (progress != null)
@@ -349,33 +390,134 @@ class _MemoriesScreenState extends State<MemoriesScreen> {
                         ),
                         const SizedBox(width: 4),
                         IconButton(
-                          onPressed: () => _memories.deleteLocalClip(clip),
+                          onPressed: () => _deleteClip(clip),
                           icon: const Icon(Icons.delete_outline_rounded, color: TossColors.ink500),
-                          tooltip: '앱에서 삭제',
+                          tooltip: '기록 삭제',
                         ),
                       ],
                     ),
                   ],
                 )
               else if (canDownload)
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: () => _download(clip),
-                    icon: const Icon(Icons.download_rounded, size: 18),
-                    label: const Text('앱에 영상 받기 (P2P)'),
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: FilledButton.icon(
+                        onPressed: () => _download(clip),
+                        icon: const Icon(Icons.download_rounded, size: 18),
+                        label: const Text('앱에 영상 받기 (P2P)'),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      onPressed: () => _deleteClip(clip),
+                      icon: const Icon(Icons.delete_outline_rounded, color: TossColors.ink500),
+                      tooltip: '기록 삭제',
+                    ),
+                  ],
                 )
               else
-                const Text(
-                  '다운로드 기간(3일)이 지나 카메라에서 만료되었어요',
-                  style: TextStyle(fontSize: 12.5, color: TossColors.ink500),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        '다운로드 기간(3일)이 지나 카메라에서 만료되었어요',
+                        style: TextStyle(fontSize: 12.5, color: TossColors.ink500),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: () => _deleteClip(clip),
+                      icon: const Icon(Icons.delete_outline_rounded, color: TossColors.ink500),
+                      tooltip: '기록 삭제',
+                    ),
+                  ],
                 ),
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+class _ClipThumbnail extends StatefulWidget {
+  const _ClipThumbnail({
+    required this.thumbBase64,
+    required this.downloaded,
+    this.onTap,
+  });
+
+  final String thumbBase64;
+  final bool downloaded;
+  final VoidCallback? onTap;
+
+  @override
+  State<_ClipThumbnail> createState() => _ClipThumbnailState();
+}
+
+class _ClipThumbnailState extends State<_ClipThumbnail> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _decode();
+  }
+
+  @override
+  void didUpdateWidget(_ClipThumbnail old) {
+    super.didUpdateWidget(old);
+    if (old.thumbBase64 != widget.thumbBase64) _decode();
+  }
+
+  void _decode() {
+    if (widget.thumbBase64.isEmpty) {
+      _bytes = null;
+      return;
+    }
+    try {
+      _bytes = base64Decode(widget.thumbBase64);
+    } catch (_) {
+      _bytes = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final child = ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: 80,
+        height: 60,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (_bytes != null)
+              Image.memory(_bytes!, fit: BoxFit.cover, gaplessPlayback: true)
+            else
+              Container(
+                color: TossColors.tileGray,
+                alignment: Alignment.center,
+                child: const Icon(Icons.videocam_rounded, size: 24, color: TossColors.ink300),
+              ),
+            if (widget.downloaded)
+              Center(
+                child: Container(
+                  width: 26,
+                  height: 26,
+                  decoration: const BoxDecoration(
+                    color: Color(0x99000000),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.play_arrow_rounded, size: 18, color: Colors.white),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (widget.onTap == null) return child;
+    return GestureDetector(onTap: widget.onTap, child: child);
   }
 }
 

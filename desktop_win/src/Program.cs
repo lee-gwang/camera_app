@@ -184,6 +184,11 @@ namespace CatCamDesktop
             string exeDir = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location) ?? AppDomain.CurrentDomain.BaseDirectory;
             EnvConfig.Load(exeDir);
             _cfg = ConfigStore.Load();
+            if (!EnvConfig.ShowDevTools && _cfg.AiDeveloperMode)
+            {
+                _cfg.AiDeveloperMode = false;
+                ConfigStore.Save(_cfg);
+            }
             _fb = new FirebaseHomeClient(_cfg);
             _camHost = new LiveCameraHost(_fb);
 

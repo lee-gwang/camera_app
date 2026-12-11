@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
+import '../native/native_bridge.dart';
+
 /// 카메라·뷰어가 같이 쓰는 WebRTC 설정 (docs/PROTOCOL.md 4·5).
 abstract final class Rtc {
   /// 같은 와이파이에서 카메라 폰이 신호(offer/answer)를 받는 포트.
@@ -54,6 +56,9 @@ abstract final class Rtc {
     try {
       await Helper.setSpeakerphoneOn(true);
     } catch (_) {}
+    if (Platform.isAndroid) {
+      await NativeBridge.forceSpeakerphone(true);
+    }
   }
 
   /// ICE 후보 수집이 끝날 때까지(최대 3초) 기다린 뒤 SDP 원문을 돌려준다 (non-trickle).
