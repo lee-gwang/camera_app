@@ -420,6 +420,17 @@ class HomeStore extends ChangeNotifier {
       return '가족과 PC를 합쳐 최대 $maxRegisteredDevices대까지 등록할 수 있어요 (가족 ${members.length} + PC ${pcViewers.length}). 사용하지 않는 기기를 먼저 해제해 주세요.';
     }
     final safeName = pcName.length > 40 ? pcName.substring(0, 40) : pcName;
+    final homeUpdates = <String, Object>{
+      'pcViewers.$pcUid': {
+        'name': safeName,
+        'at': DateTime.now().millisecondsSinceEpoch,
+      },
+    };
+    if (isOwner) {
+      final localCams = _localCameraUris();
+      _homeCameras = localCams;
+      homeUpdates['cameras'] = localCams;
+    }
     final batch = _db.batch()
       ..update(_db.collection('pc_pairings').doc(sid), {
         'sec': sec,
@@ -427,12 +438,7 @@ class HomeStore extends ChangeNotifier {
         'homeId': homeId!,
         'byUid': uid!,
       })
-      ..update(_home, {
-        'pcViewers.$pcUid': {
-          'name': safeName,
-          'at': DateTime.now().millisecondsSinceEpoch,
-        },
-      });
+      ..update(_home, homeUpdates);
     try {
       await batch.commit();
       return null;

@@ -125,7 +125,7 @@ Future<bool> confirmPcConnectDialog(BuildContext context, String pcName) async {
     builder: (ctx) => AlertDialog(
       title: Text("'$pcName'와 연결할까요?"),
       content: const Text(
-        '허용하면 이 PC 바탕화면에 내 고양이 상태가 뜨고, 집에 연동된 카메라를 함께 볼 수 있어요.\n(읽기 전용으로 연결되며 가족 인원에는 포함되지 않아요.)',
+        '허용하면 이 PC가 가족 기기로 함께 연결되어 바탕화면에 고양이 상태가 뜨고, 집에 연동된 카메라도 바로 연결돼요.\n(가족·PC 합계 최대 3대까지 등록할 수 있어요.)',
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('취소')),
