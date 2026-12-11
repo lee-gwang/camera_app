@@ -4,6 +4,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Effects;
+using System.Windows.Shapes;
 
 namespace CatCamDesktop
 {
@@ -49,8 +51,12 @@ namespace CatCamDesktop
     /// </summary>
     public class FloatingCatWindow : Window
     {
+        private const double BubbleAreaHeight = 42.0;
+
         private readonly AppConfig _cfg;
         private readonly CatVisualCanvas _canvas;
+        private readonly StackPanel _speechBubble;
+        private readonly TextBlock _speechText;
         private readonly Border _pillBadge;
         private readonly TextBlock _pillText;
         private Point _dragStartMouse;
@@ -81,13 +87,66 @@ namespace CatCamDesktop
             RestorePosition();
 
             var root = new Grid();
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(BubbleAreaHeight) });
+            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+            // 고양이 머리 위 상시 행동 말풍선 (현재 무슨 행동 중인지 표시)
+            _speechText = new TextBlock
+            {
+                Text = SpeechTextFor(CatStatusHelper.FromPetStatus(_cfg.ManualMode)),
+                Foreground = new SolidColorBrush(Color.FromRgb(0x19, 0x1F, 0x28)),
+                FontFamily = new FontFamily("Malgun Gothic"),
+                FontSize = 11.5,
+                FontWeight = FontWeights.Bold,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            var bubbleBody = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(245, 0xFF, 0xFF, 0xFF)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(220, 0xD1, 0xD6, 0xDB)),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(13),
+                Padding = new Thickness(10, 4, 10, 4),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Effect = new DropShadowEffect
+                {
+                    Color = Colors.Black,
+                    Opacity = 0.16,
+                    BlurRadius = 8,
+                    ShadowDepth = 2
+                },
+                Child = _speechText
+            };
+            var bubbleTail = new Polygon
+            {
+                Points = new PointCollection { new Point(0, 0), new Point(10, 0), new Point(5, 6) },
+                Fill = new SolidColorBrush(Color.FromArgb(245, 0xFF, 0xFF, 0xFF)),
+                Stroke = new SolidColorBrush(Color.FromArgb(180, 0xD1, 0xD6, 0xDB)),
+                StrokeThickness = 0.8,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, -1, 0, 0)
+            };
+            _speechBubble = new StackPanel
+            {
+                Orientation = Orientation.Vertical,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Margin = new Thickness(4, 0, 4, 2),
+                IsHitTestVisible = false
+            };
+            _speechBubble.Children.Add(bubbleBody);
+            _speechBubble.Children.Add(bubbleTail);
+            Grid.SetRow(_speechBubble, 0);
+            root.Children.Add(_speechBubble);
+
             _canvas = new CatVisualCanvas();
             _canvas.Mode = CatStatusHelper.FromPetStatus(_cfg.ManualMode);
             _canvas.Skin = CatSkinHelper.Parse(_cfg.CatSkin);
             _canvas.BreedId = string.IsNullOrEmpty(_cfg.CatBreed) ? "cheese_tabby" : _cfg.CatBreed;
+            Grid.SetRow(_canvas, 1);
             root.Children.Add(_canvas);
 
-            // 마우스 올릴 때만 살짝 보이는 상태 말풍선 (평소엔 완전 투명 고양이만 보임)
+            // 마우스 올릴 때만 살짝 보이는 상태 배지
             _pillText = new TextBlock
             {
                 Text = "놀고 있음",
@@ -107,6 +166,7 @@ namespace CatCamDesktop
                 Visibility = Visibility.Collapsed,
                 Child = _pillText
             };
+            Grid.SetRow(_pillBadge, 1);
             root.Children.Add(_pillBadge);
 
             Content = root;
@@ -132,13 +192,32 @@ namespace CatCamDesktop
         {
             double s = Math.Max(0.65, Math.Min(1.85, scale));
             Width = Math.Round(CatRenderer.BaseW * s);
-            Height = Math.Round(CatRenderer.BaseH * s);
+            Height = Math.Round(CatRenderer.BaseH * s + BubbleAreaHeight);
         }
 
-        public void SetDisplayStatus(CatAnimMode mode, string statusText)
+        public void SetDisplayStatus(CatAnimMode mode, string statusText, string customSpeechText = "")
         {
             _canvas.Mode = mode;
-            _pillText.Text = string.IsNullOrEmpty(statusText) ? CatStatusHelper.ShortLabel(mode) : statusText;
+            string label = string.IsNullOrEmpty(statusText) ? CatStatusHelper.ShortLabel(mode) : statusText;
+            _pillText.Text = label;
+            _speechText.Text = !string.IsNullOrWhiteSpace(customSpeechText)
+                ? customSpeechText
+                : SpeechTextFor(mode);
+        }
+
+        private static string SpeechTextFor(CatAnimMode mode)
+        {
+            switch (mode)
+            {
+                case CatAnimMode.Sleep: return "꿀잠 자는 중 zZ";
+                case CatAnimMode.Walk: return "산책 중이에요";
+                case CatAnimMode.Hospital: return "병원 진료 중";
+                case CatAnimMode.Home: return "편하게 쉬는 중";
+                case CatAnimMode.Bath: return "목욕하는 중!";
+                case CatAnimMode.Eat: return "밥·간식 먹는 중";
+                case CatAnimMode.Groom: return "그루밍하는 중";
+                default: return "신나게 노는 중!";
+            }
         }
 
         public void SetSkin(CatSkin skin)

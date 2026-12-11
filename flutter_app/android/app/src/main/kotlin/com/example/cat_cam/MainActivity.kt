@@ -46,13 +46,33 @@ class MainActivity : FlutterActivity() {
                     val args = call.arguments as? Map<*, *>
                     val trackId = args?.get("trackId") as? String
                     val camName = args?.get("cameraName") as? String
+                    val geminiApiKey = args?.get("geminiApiKey") as? String
+                    val aiProxyUrl = args?.get("aiProxyUrl") as? String
+                    val gridPreset = args?.get("gridPreset") as? String
+                    val enforceDailyQuota = args?.get("enforceDailyQuota") as? Boolean ?: false
                     if (trackId.isNullOrBlank()) {
                         result.error("INVALID_ARGS", "trackId is required", null)
                     } else {
-                        PetDetector.start(context, trackId, camName)
+                        PetDetector.start(
+                            context,
+                            trackId,
+                            camName,
+                            geminiApiKey = geminiApiKey,
+                            aiProxyUrl = aiProxyUrl,
+                            gridPreset = gridPreset,
+                            enforceDailyQuota = enforceDailyQuota,
+                        )
                         result.success(null)
                     }
                 }
+                "setPetVlmGridPreset" -> {
+                    val preset = call.arguments as? String
+                    if (!preset.isNullOrBlank()) {
+                        PetDetector.setVlmGridPreset(preset)
+                    }
+                    result.success(null)
+                }
+                "getAppFilesDir" -> result.success(context.filesDir.absolutePath)
                 "stopPetDetection" -> {
                     PetDetector.stop()
                     result.success(null)

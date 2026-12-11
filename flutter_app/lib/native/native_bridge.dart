@@ -84,10 +84,33 @@ abstract final class NativeBridge {
 
   static bool get supportsPetDetection => !kIsWeb && Platform.isAndroid;
 
-  static Future<void> startPetDetection(String trackId, {String? cameraName}) {
+  static Future<void> startPetDetection(
+    String trackId, {
+    String? cameraName,
+    String? geminiApiKey,
+    String? aiProxyUrl,
+    String? gridPreset,
+    bool enforceDailyQuota = false,
+  }) {
     if (!supportsPetDetection) return Future.value();
-    return _call<void>('startPetDetection', {'trackId': trackId, 'cameraName': cameraName});
+    return _call<void>('startPetDetection', {
+      'trackId': trackId,
+      'cameraName': cameraName,
+      'enforceDailyQuota': enforceDailyQuota,
+      if (geminiApiKey != null && geminiApiKey.isNotEmpty) 'geminiApiKey': geminiApiKey,
+      if (aiProxyUrl != null && aiProxyUrl.isNotEmpty) 'aiProxyUrl': aiProxyUrl,
+      if (gridPreset != null && gridPreset.isNotEmpty) 'gridPreset': gridPreset,
+    });
   }
+
+  /// Gemini 2.5 Flash-Lite 스토리보드 그리드 프리셋 전환 ('3x2' | '2x3' | '3x3').
+  static Future<void> setPetVlmGridPreset(String preset) {
+    if (!supportsPetDetection) return Future.value();
+    return _call<void>('setPetVlmGridPreset', preset);
+  }
+
+  /// 앱 내부 영구 저장 폴더 경로 (추억 영상 클립 보관용).
+  static Future<String?> getAppFilesDir() => _call<String>('getAppFilesDir');
 
   static Future<void> stopPetDetection() {
     if (!supportsPetDetection) return Future.value();
@@ -195,6 +218,8 @@ class PetDetectionEvent {
     this.inferenceMs = 0,
     this.behavior = '',
     this.behaviorText = '',
+    this.confidence = 0,
+    this.gridPreset = '',
     this.boxes = const [],
   });
 
@@ -216,11 +241,13 @@ class PetDetectionEvent {
       inferenceMs: (m['inferenceMs'] as num?)?.toInt() ?? 0,
       behavior: (m['behavior'] as String?) ?? '',
       behaviorText: (m['behaviorText'] as String?) ?? '',
+      confidence: (m['confidence'] as num?)?.toInt() ?? 0,
+      gridPreset: (m['gridPreset'] as String?) ?? '',
       boxes: parsedBoxes,
     );
   }
 
-  final String type; // 'state' | 'detections'
+  final String type; // 'state' | 'detections' | 'behavior'
   final String? state; // 'downloading' | 'ready' | 'error'
   final int progress;
   final bool cached;
@@ -230,6 +257,8 @@ class PetDetectionEvent {
   final int inferenceMs;
   final String behavior;
   final String behaviorText;
+  final int confidence;
+  final String gridPreset;
   final List<PetBoundingBox> boxes;
 }
 

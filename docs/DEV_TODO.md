@@ -4,6 +4,23 @@
 - [ ] iOS 라이브 액티비티: 빌드 14로 고양이가 1초마다 움직이는지 실기기 확인
 - [ ] (위가 되면) 테스트용 가짜 고양이 대신 실제 감지 사진으로 교체
 
+## 출시 전 TODO (스토어 심사 · 배포 필수)
+- [ ] 안드로이드 정식 패키지명 변경 & 릴리스 서명 키(`.jks`) 설정 (`flutter_app/android/app/build.gradle.kts`)
+  - `com.example.cat_cam` → 정식 패키지명으로 변경, `debug` 서명 → 릴리스 서명 키로 교체
+  - Firebase 안드로이드 앱 재등록(`local.env` 갱신), `hosting/.well-known/assetlinks.json`, `hosting/site-config.js`(`androidPackage`)도 함께 갱신
+- [x] 개인정보처리방침·이용약관·지원 페이지 작성 (`hosting/privacy/`, `hosting/terms/`, `hosting/support/`) 및 설정 화면 링크 연결
+  - [ ] `hosting/site-config.js`와 `flutter_app/lib/app_config.dart`의 `supportEmail`을 실제 운영 이메일로 교체 후 Firebase Hosting 배포
+- [x] 릴리스/정식(`prod`) 빌드에서 개발자 전용 옵션(`개발자 AI 모드` 등) 숨기기 (`AppConfig.showDevTools` + `APP_ENV=dev|prod` 분리 완료)
+- [ ] Firebase 요금제 Blaze 전환 검토 및 Google Cloud 예산 알림(Budget Alert, 예: \$10 / \$30) 설정
+- [x] Firebase Crashlytics 연동 (무료 · Flutter/Dart 비정상 종료 자동 수집)
+- [ ] 스토어 등록 · 심사 준비
+  - [ ] Google Play Console 개발자 계정 등록(\$25) & 개인 계정 12명 × 14일 비공개 테스트 진행
+  - [ ] Google Play 데이터 보안(Data Safety) 설문 작성
+  - [ ] App Store Connect 앱 개인정보 보호 라벨 작성 & 심사 메모(Review Notes)에 기기 2대 연결 시연 영상 링크 첨부
+  - [ ] iOS `Info.plist` 권한 문구(카메라·마이크·로컬 네트워크·알림) 최종 점검
+  - [ ] 스토어 에셋 준비 (앱 아이콘 최종본, 기기별 스크린샷, 보안 안심 문구 포함 앱 소개글)
+- [ ] (유료 구독 도입 시) 개인사업자 등록 + 통신판매업 신고 + 스토어 정산 계좌 등록
+
 ## 조사
 - [ ] 다른 앱(헬로코코, 알프레드 카메라 등) 조사
   - [ ] 카메라를 최대 몇 대까지 지원하는지
@@ -55,14 +72,37 @@
   - 평소 24시간은 온디바이스 YOLO 고양이 박스(하단 중앙/발 위치 기준)와 구역 겹침 + 체류 시간(5~15초+)으로 API 비용 0원 실시간 행동 분류
   - 2D 원근감 오탐(앞을 지나감/옆에서 잠) 방지를 위해 화장실·구토 등 중요 이벤트만 선택적으로 초저가 VLM 2차 확인
 - [ ] 하이라이트 스코어링 & (선택) 초저비용 외부 VLM 연동
+  - **환경별 API 분리 (`AppConfig.aiProvider`):** 테스트(`APP_ENV=dev`, `local.env`) 빌드는 `GEMINI_API_KEY`로 Google AI 직접 호출, 정식 출시(`APP_ENV=prod`, `prod.env`) 빌드는 **OpenRouter**로 전환(클라이언트 키 노출 방지를 위해 Firebase Cloud Functions 등 서버 프록시 `AI_PROXY_URL` 경유)
   - 얼빡샷(큰 BBox), 급격한 속도 변화(우다다/점프), 구역 진입 등 이벤트 발생 시에만 3~5초 핵심 프레임을 추출해 행동 분류 및 한 줄 코멘트 생성
   - **전송 최적화**: Gemini 계열은 4프레임을 `768×768` `2×2` 그리드 1장으로 합쳐 전송(258토큰, ~0.11원/회, IG-VLM 방식 + 칸별 순서 번호), Qwen-VL 계열은 `448×256` 저해상도 개별 4장 전송
   - **고정 합집합 크롭(Union Box)**: 고양이가 화면의 ~15% 미만으로 멀리 있을 땐 4초간 고양이 박스의 합집합 영역 + 1.5~2배 주변 마진으로 4프레임 동일 좌표 고정 크롭(주변 맥락·이동 방향 유지)
+
+## 기술 TODO (계정 · 결제 · 구독)
+- [ ] 선 사용, 후 계정 연동(Deferred Login) 구조 도입
+  - 첫 진입은 현재처럼 Firebase 익명 로그인으로 진입 장벽 없이 바로 사용
+  - 설정 화면 / 기록·배지 누적 시점 / 결제 완료 직후에 선택적으로 소셜 계정 연결(`linkWithCredential`) 유도 → 기존 `uid`와 `homes/{homeId}` 기록·배지·가족·PC 연결이 끊기지 않고 그대로 계정에 귀속
+  - 재설치·기기 변경 시 소셜 로그인으로 기존 집(`homes/{homeId}`) 자동 복구 및 PC 앱 계정 로그인 연결 지원
+  - 소셜 로그인 구성: 구글 + 애플(iOS 앱스토어 심사상 서드파티 소셜 로그인 포함 시 필수) + 한국 타겟 카카오(OIDC 또는 Cloud Functions Custom Token), 네이버는 수요 확인 후 추후 검토
+- [ ] 정액·구독 결제 도입 (비로그인 결제 허용 + 결제 후 계정 연결 권유)
+  - 애플 앱스토어 심사 규정 준수 및 전환율 확보를 위해 **결제 전 로그인 강제 금지** (익명 `uid` 상태로 바로 Apple/Google 인앱결제 + 구매 복원 지원)
+  - 결제 완료 직후 *"기기 변경·앱 삭제 시 구독과 기록을 지키고 PC/다른 OS에서도 쓰려면 계정 연결"* 안내 (건너뛰기 가능)
+  - **RevenueCat** 등 구독 관리 SDK 연동 검토: 익명 `uid` 결제 → 추후 소셜 계정 Link 전환, iOS/Android 영수증 검증 및 Webhook으로 Firestore `homes/{homeId}` 구독 상태 반영(QR 연결된 가족·PC까지 혜택 공유)
 
 ## 추후 확장 아이디어 (나중에 추가)
 - [ ] 커뮤니티 기능
 - [ ] 고양이 모양(캐릭터 스킨·꾸미기) 상점 기능
 - [ ] 하이라이트 공유 기능
+
+## 스케일아웃 요건 (유저 증가 시 최적화)
+- [ ] **시그널링 DB 분리 (Firestore → Firebase Realtime Database)**
+  - **시점:** Blaze 요금제 전환 후, 일간 활성 유저가 수천 명 이상으로 커져 시그널링 쓰기 비용이 눈에 띄기 시작할 때
+  - **이유:** 무료(Spark)에서는 RTDB 동시 접속 100명 제한 때문에 Firestore(100만)가 유리하지만, Blaze 전환 후에는 RTDB 동시 접속이 20만까지 풀리고 횟수가 아닌 용량(GB) 과금이라 잦은 연결에도 사실상 무료 수준으로 유지 가능
+- [ ] **기록(`days`) 읽기 최적화**
+  - **시점:** 앱 실행 시 `homes/{homeId}/days` 최근 40일치 읽기가 Firestore 읽기 한도의 주원인이 될 때
+  - **방법:** 첫 진입 시 최근 7일만 서버에서 읽고, 기록 탭에서 이전 날짜로 넘길 때만 추가 조회 + 과거 날짜는 Firestore 로컬 캐시(`Source.cache`) 우선 사용
+- [ ] **TURN 서버 도입 및 트래픽 제어**
+  - **시점:** 대시보드(`usage`) 통계상 외부망 P2P(STUN) 실패율이 의미 있게 높을 때
+  - **방법:** 무료 유저는 P2P 우선/시청 시간·화질 제한, 유료 구독자에게 TURN 중계 제공. TURN 도입 시 백그라운드 연결 유예 시간은 짧게 줄이거나 영상 트랙을 일시정지해 불필요한 중계 대역폭 차단
 
 ## 보안 (나중에)
 - [ ] 보안 요소 전반 점검

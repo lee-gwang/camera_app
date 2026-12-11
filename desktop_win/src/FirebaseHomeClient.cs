@@ -352,7 +352,7 @@ namespace CatCamDesktop
             return string.IsNullOrEmpty(state) ? "wait" : state;
         }
 
-        public async Task<HomeSnapshot> GetHomeAsync(string homeId)
+        public async Task<HomeSnapshot> GetHomeAsync(string homeId, bool includeAiState = true)
         {
             if (string.IsNullOrEmpty(homeId)) return null;
             await EnsureAuthAsync();
@@ -422,7 +422,7 @@ namespace CatCamDesktop
                 }
             }
 
-            if (snap.Cameras.Count > 0)
+            if (includeAiState && snap.Cameras.Count > 0)
             {
                 try
                 {
@@ -438,7 +438,7 @@ namespace CatCamDesktop
                             long atMs = ReadFsInt(aiFields, "at");
                             string camName = ReadFsString(aiFields, "cameraName");
                             long nowMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
-                            bool fresh = errState == "detected" && !string.IsNullOrEmpty(mode) && mode != "none" && atMs > 0 && (nowMs - atMs) < 15000;
+                            bool fresh = errState == "detected" && !string.IsNullOrEmpty(mode) && mode != "none" && atMs > 0 && (nowMs - atMs) < 180000;
                             snap.AiLiveDetected = fresh;
                             snap.AiLiveMode = fresh ? mode : "walk";
                             snap.AiLiveAtMs = atMs;

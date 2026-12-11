@@ -7,6 +7,8 @@ import 'package:permission_handler/permission_handler.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import '../app_config.dart';
+import '../memories/memory_store.dart';
 import '../native/native_bridge.dart';
 import '../pairing/pair_info.dart';
 import '../pairing/pairing_store.dart';
@@ -51,20 +53,19 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   bool _showViewers = false;
   bool _rendererReady = false;
 
-  // 온디바이스 AI 고양이·강아지 감지 상태 (안드로이드 YOLOv10s ONNX)
+  // 온디바이스 AI + Gemini 2.5 Flash-Lite 행동 감지 상태 (행동 1회 전송 후 3분 유지)
+  static const _aiBehaviorHoldDuration = Duration(minutes: 3);
+  static const _defaultVlmGridPreset = '3x2'; // '3x2' | '2x3' | '3x3'
+
   StreamSubscription<PetDetectionEvent>? _petSub;
-  String _aiState = 'idle'; // 'idle' | 'downloading' | 'ready' | 'error'
-  int _aiProgress = 0;
-  String? _aiError;
+  Timer? _aiHoldTimer;
   int _frameW = 0;
   int _frameH = 0;
-  int _inferenceMs = 0;
   String _behaviorText = '';
   List<PetBoundingBox> _boxes = const [];
-  bool? _lastAiDetected;
+  bool _aiHoldActive = false;
   String _lastAiMode = '';
-  int _lastAiPubMs = 0;
-  int _lastBoxSeenMs = 0;
+  String _lastAiSummary = '';
 
   bool get _aiEnabled => store.aiEnabled;
 
@@ -78,88 +79,144 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     if (NativeBridge.supportsPetDetection) {
       _petSub = NativeBridge.petDetectionEvents().listen(_onPetDetectionEvent);
     }
+    unawaited(MemoryStore.instance.pruneOldCameraClips());
     _start();
   }
 
   void _onPetDetectionEvent(PetDetectionEvent e) {
     if (!mounted) return;
-    if (e.type == 'state') {
+    if (e.type == 'behavior') {
+      if (e.behavior.isNotEmpty) {
+        _publishBehaviorEventIfNeeded(e.behavior, summary: e.behaviorText);
+        setState(() {
+          if (e.behaviorText.isNotEmpty) _behaviorText = e.behaviorText;
+        });
+      }
+      return;
+    }
+    if (e.type == 'detections') {
+      if (e.boxes.isNotEmpty && e.behavior.isNotEmpty) {
+        _publishBehaviorEventIfNeeded(e.behavior, summary: e.behaviorText);
+      }
       setState(() {
-        _aiState = e.state ?? 'idle';
-        if (e.state == 'downloading') _aiProgress = e.progress;
-        if (e.state == 'error') _aiError = e.message;
-      });
-    } else if (e.type == 'detections') {
-      final detected = e.boxes.isNotEmpty;
-      final mode = detected ? (e.behavior.isEmpty ? 'play' : e.behavior) : 'none';
-      _publishAiStateIfNeeded(detected, mode);
-      setState(() {
-        _aiState = 'ready';
         _frameW = e.frameW;
         _frameH = e.frameH;
-        _inferenceMs = e.inferenceMs;
         _behaviorText = e.behaviorText;
         _boxes = e.boxes;
       });
     }
   }
 
-  void _publishAiStateIfNeeded(bool detected, String mode, {bool force = false}) {
-    if (!_cloud) return;
-    final now = DateTime.now().millisecondsSinceEpoch;
-    if (detected) {
-      _lastBoxSeenMs = now;
-      if (force || _lastAiDetected != true || _lastAiMode != mode || now - _lastAiPubMs >= 4000) {
-        _lastAiDetected = true;
-        _lastAiMode = mode;
-        _lastAiPubMs = now;
-        unawaited(CloudSignaling.publishAiState(
-          store.cameraInfo(),
-          detected: true,
-          mode: mode,
-          cameraName: store.cameraName,
-        ));
-      }
-      return;
+  /// 행동이 새로 감지되거나 다른 행동으로 바뀔 때만 Firestore에 1회 전송한다.
+  /// 정식(prod) 빌드에서만 하루 최대 30회 제한을 적용하며, 테스트(dev) 빌드는 무제한이다.
+  /// 전송된 행동은 3분간 유지되며, 3분 뒤에는 추가 쓰기 없이 로컬/뷰어 모두 기본 상태로 복귀한다.
+  void _publishBehaviorEventIfNeeded(String mode, {String summary = ''}) {
+    if (!_cloud || mode.isEmpty) return;
+    if (_aiHoldActive && _lastAiMode == mode && _lastAiSummary == summary) return;
+    if (AppConfig.isProd && !store.canPublishAiBehaviorToday) return;
+
+    if (AppConfig.isProd) {
+      store.recordAiBehaviorPublished();
     }
-    if (force || (_lastAiDetected == true && now - _lastBoxSeenMs >= 4500)) {
-      _lastAiDetected = false;
-      _lastAiMode = 'none';
-      _lastAiPubMs = now;
-      unawaited(CloudSignaling.publishAiState(
-        store.cameraInfo(),
-        detected: false,
-        mode: 'none',
+    _aiHoldActive = true;
+    _lastAiMode = mode;
+    _lastAiSummary = summary;
+    _aiHoldTimer?.cancel();
+    // 낮잠(sleep)은 3분 만에 끊지 않고 깨어나 다른 행동이 올 때까지 계속 유지한다.
+    if (mode != 'sleep') {
+      _aiHoldTimer = Timer(_aiBehaviorHoldDuration, () {
+        _aiHoldActive = false;
+        _lastAiMode = '';
+        _lastAiSummary = '';
+      });
+    } else {
+      _aiHoldTimer = null;
+    }
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    // PC 등 WebRTC DataChannel로 연결된 기기에는 Firebase 없이 즉시 푸시한다.
+    _streamer.broadcastAiEvent(
+      detected: true,
+      mode: mode,
+      summary: summary,
+      cameraName: store.cameraName,
+      atMs: nowMs,
+    );
+
+    unawaited(CloudSignaling.publishAiState(
+      store.cameraInfo(),
+      detected: true,
+      mode: mode,
+      cameraName: store.cameraName,
+    ));
+
+    // 이벤트 발생 시 10초 MP4 클립을 공기계 로컬에 저장하고 오늘 날짜 1문서에 메타데이터 추가
+    unawaited(_recordAndPublishClip(mode, nowMs));
+  }
+
+  Future<void> _recordAndPublishClip(String mode, int atMs) async {
+    final dt = DateTime.fromMillisecondsSinceEpoch(atMs);
+    final dayKey = MemoryStore.dayKeyOf(dt);
+    final clipId = '${dayKey.replaceAll('-', '')}_${atMs}_$mode';
+    final file = await MemoryStore.instance.cameraClipFile(dayKey, clipId);
+    final recorded = await _streamer.recordEventClip(file, duration: const Duration(seconds: 10));
+    if (recorded == null || !mounted) return;
+    final size = await recorded.length();
+    final label = _behaviorText.isNotEmpty ? _behaviorText : mode;
+    await MemoryStore.instance.registerCameraClip(
+      MemoryClip(
+        id: clipId,
+        day: dayKey,
+        atMs: atMs,
+        mode: mode,
+        label: label,
         cameraName: store.cameraName,
-      ));
-    }
+        durationSec: 10,
+        sizeBytes: size,
+      ),
+    );
+  }
+
+  void _clearAiStateRemote() {
+    _aiHoldTimer?.cancel();
+    _aiHoldTimer = null;
+    final hadActive = _aiHoldActive;
+    _aiHoldActive = false;
+    _lastAiMode = '';
+    if (!hadActive) return;
+    _streamer.broadcastAiEvent(
+      detected: false,
+      mode: 'none',
+      cameraName: store.cameraName,
+      atMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    if (!_cloud) return;
+    unawaited(CloudSignaling.publishAiState(
+      store.cameraInfo(),
+      detected: false,
+      mode: 'none',
+      cameraName: store.cameraName,
+    ));
   }
 
   void _syncPetDetector(String? trackId) {
     if (!NativeBridge.supportsPetDetection) return;
     if (_aiEnabled && trackId != null) {
-      NativeBridge.startPetDetection(trackId, cameraName: store.cameraName);
+      NativeBridge.startPetDetection(
+        trackId,
+        cameraName: store.cameraName,
+        geminiApiKey: AppConfig.geminiApiKey,
+        aiProxyUrl: AppConfig.aiProxyUrl,
+        gridPreset: _defaultVlmGridPreset,
+        enforceDailyQuota: AppConfig.isProd,
+      );
     } else {
       NativeBridge.stopPetDetection();
-      _publishAiStateIfNeeded(false, 'none', force: true);
+      _clearAiStateRemote();
       if (mounted && _boxes.isNotEmpty) {
         setState(() => _boxes = const []);
       }
     }
-  }
-
-  void _toggleAiDetection() {
-    if (_aiEnabled && _aiState == 'error') {
-      setState(() => _aiState = 'idle');
-      _syncPetDetector(_streamer.videoTrackId);
-      return;
-    }
-    final next = !_aiEnabled;
-    store.setAiEnabled(next);
-    if (!next && mounted) {
-      setState(() => _boxes = const []);
-    }
-    _syncPetDetector(_streamer.videoTrackId);
   }
 
   void _onStore() {
@@ -205,19 +262,24 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   }
 
   /// 뷰어 연결 요청 처리: 보는 사람 3명 제한·내보낸 사람 확인 후 answer.
+  /// PC 백그라운드 DataChannel(`-dc` 접미사)은 같은 PC의 1자리만 차지하도록 기본 ID로 검사한다.
   Future<CameraReply> _handleOffer(ViewerOffer offer) async {
-    switch (store.admit(offer.viewerId, offer.viewerName, offer.device)) {
+    final isDataOnly = offer.viewerId.endsWith('-dc');
+    final baseId = isDataOnly ? offer.viewerId.substring(0, offer.viewerId.length - 3) : offer.viewerId;
+    switch (store.admit(baseId, offer.viewerName, offer.device)) {
       case Admission.full:
         return const RejectedReply(RejectCode.full);
       case Admission.removed:
         return const RejectedReply(RejectCode.removed);
       case Admission.ok:
-        if (!_streamer.capturing) await _streamer.startCapture();
+        if (!isDataOnly && !_streamer.capturing) await _streamer.startCapture();
         return AnswerReply(await _streamer.answer(offer.viewerId, offer.sdp), store.cameraName);
     }
   }
 
-  int get _watching => _states.values.where((s) => s == _PcState.RTCPeerConnectionStateConnected).length;
+  int get _watching => _states.entries
+      .where((e) => !e.key.endsWith('-dc') && e.value == _PcState.RTCPeerConnectionStateConnected)
+      .length;
 
   /// "○○님이 말하는 중": 받는 소리 크기를 0.4초마다 보고, 말이 끊겨도 1.2초는 표시를 유지 (깜빡임 방지).
   void _updateTalkTimer() {
@@ -256,9 +318,10 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     store.removeListener(_onStore);
     WakelockPlus.disable();
     _talkTimer?.cancel();
+    _aiHoldTimer?.cancel();
     _petSub?.cancel();
     NativeBridge.stopPetDetection();
-    _publishAiStateIfNeeded(false, 'none', force: true);
+    _clearAiStateRemote();
     _stopCloud?.call();
     _server?.stop();
     _streamer.stop().whenComplete(_renderer.dispose);
@@ -285,10 +348,12 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
   Widget build(BuildContext context) {
     final watchingNames = [
       for (final e in _states.entries)
-        if (e.value == _PcState.RTCPeerConnectionStateConnected) _nameOf(e.key),
+        if (!e.key.endsWith('-dc') && e.value == _PcState.RTCPeerConnectionStateConnected) _nameOf(e.key),
     ]..sort();
-    final connecting = _states.values.any(
-      (s) => s == _PcState.RTCPeerConnectionStateConnecting || s == _PcState.RTCPeerConnectionStateNew,
+    final connecting = _states.entries.any(
+      (e) =>
+          !e.key.endsWith('-dc') &&
+          (e.value == _PcState.RTCPeerConnectionStateConnecting || e.value == _PcState.RTCPeerConnectionStateNew),
     );
     // 외부망 모드면 QR에 IP를 안 넣는다 (카메라 ID·비밀키로 Firestore 방을 찾는다).
     final qrHost = _cloud ? '' : _ip;
@@ -360,7 +425,6 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
                             const Color(0xD92EB875),
                             leading: const TossGraphic(TossGraphicKind.speakerWave, size: 16),
                           ),
-                        if (NativeBridge.supportsPetDetection && _granted == true) _buildAiPill(),
                       ],
                     ),
                   ),
@@ -532,55 +596,6 @@ class _CameraScreenState extends State<CameraScreen> with WidgetsBindingObserver
     if (ok != true) return;
     await _streamer.disconnect(m.id);
     store.removeMember(m.id);
-  }
-
-  Widget _buildAiPill() {
-    final String text;
-    final Color bg;
-    final Color dotColor;
-
-    if (!_aiEnabled) {
-      text = 'AI 자동 인식 꺼짐 (탭해서 켜기)';
-      bg = const Color(0x99000000);
-      dotColor = const Color(0xFF8B95A1);
-    } else if (_aiState == 'downloading') {
-      text = 'YOLO 모델 받는 중… $_aiProgress% (28MB)';
-      bg = const Color(0xD91B64DA);
-      dotColor = Colors.white;
-    } else if (_aiState == 'error') {
-      text = _aiError ?? 'YOLO 모델 오류 (탭해서 재시도)';
-      bg = const Color(0xD9D32F2F);
-      dotColor = Colors.white;
-    } else if (_boxes.isNotEmpty) {
-      final best = _boxes.reduce((a, b) => a.score >= b.score ? a : b);
-      final extra = _boxes.length > 1 ? ' 외 ${_boxes.length - 1}' : '';
-      final act = _behaviorText.isNotEmpty ? ' · $_behaviorText' : '';
-      text = '${best.koreanName} ${best.score}%$extra$act · ${_inferenceMs}ms';
-      bg = const Color(0xE61F9D55);
-      dotColor = const Color(0xFFFFD54F);
-    } else if (_aiState == 'ready') {
-      final latency = _inferenceMs > 0 ? ' · ${_inferenceMs}ms' : '';
-      text = 'YOLO 고양이·강아지 찾는 중$latency';
-      bg = const Color(0xB3191F28);
-      dotColor = TossColors.green;
-    } else {
-      text = 'YOLO 감지기 준비 중…';
-      bg = const Color(0x99000000);
-      dotColor = const Color(0xFFFFB300);
-    }
-
-    return GestureDetector(
-      onTap: _toggleAiDetection,
-      child: Pill(
-        text,
-        bg,
-        leading: Container(
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-        ),
-      ),
-    );
   }
 }
 

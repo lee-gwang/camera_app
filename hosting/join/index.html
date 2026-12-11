@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>냥캠 가족 초대</title>
+<script src="/site-config.js"></script>
 <meta property="og:title" content="냥캠 가족 초대">
 <meta property="og:description" content="눌러서 냥캠 앱에서 가족으로 들어오세요 (10분 동안만 쓸 수 있어요)">
 <style>
@@ -111,8 +112,9 @@
   var q = location.search.replace(/^\?/, '');
   if (q) q += '&link=1';
   var ua = navigator.userAgent;
+  var pkg = (window.CATCAM_SITE_CONFIG && window.CATCAM_SITE_CONFIG.androidPackage) || 'com.example.cat_cam';
   var url = /Android/i.test(ua)
-    ? 'intent://join?' + q + '#Intent;scheme=catcam;package=com.example.cat_cam;end'
+    ? 'intent://join?' + q + '#Intent;scheme=catcam;package=' + pkg + ';end'
     : 'catcam://join?' + q;
   document.getElementById('open').href = url;
   if (q) setTimeout(function () { location.href = url; }, 300);

@@ -23,8 +23,15 @@ namespace CatCamDesktop
         private int _port;
         private string _sessionToken = "";
         private PairCameraInfo _activeCam;
+        private PairCameraInfo _dcCam;
         private string _pcName;
         private bool _running;
+        private Process _dcEdgeProc;
+        private string _dcCamKey = "";
+
+        public bool IsDataChannelConnected { get; private set; }
+        public event Action<bool> DataChannelStateChanged;
+        public event Action<bool, string, string, string, long> AiEventReceived;
 
         public LiveCameraHost(FirebaseHomeClient fb)
         {
@@ -38,6 +45,71 @@ namespace CatCamDesktop
             EnsureStarted();
             string url = string.Format("http://127.0.0.1:{0}/", _port);
             LaunchAppWindow(url);
+        }
+
+        /// <summary>
+        /// 영상 트랙 없이 WebRTC DataChannel 전용 백그라운드 연결을 유지한다.
+        /// 연결되면 AI 행동 변화가 Firebase 폴링 없이 P2P로 즉시 수신된다.
+        /// </summary>
+        public void StartBackgroundDataChannel(PairCameraInfo cam, string pcName)
+        {
+            if (cam == null || string.IsNullOrEmpty(cam.Id) || string.IsNullOrEmpty(cam.Key)) return;
+            string camKey = cam.Id + ":" + cam.Key;
+            if (_dcCamKey == camKey && _dcEdgeProc != null && !_dcEdgeProc.HasExited) return;
+
+            StopBackgroundDataChannel();
+            _dcCam = cam;
+            _dcCamKey = camKey;
+            _pcName = string.IsNullOrWhiteSpace(pcName) ? "윈도우 PC" : pcName;
+            EnsureStarted();
+
+            string exe = FindEdgeExecutable();
+            if (string.IsNullOrEmpty(exe)) return;
+
+            try
+            {
+                string profileDir = Path.Combine(Path.GetTempPath(), "CatCamEdgeDc");
+                string url = string.Format("http://127.0.0.1:{0}/dc", _port);
+                string args = string.Format(
+                    "--headless=new --disable-gpu --no-first-run --no-default-browser-check --disable-extensions --user-data-dir=\"{0}\" \"{1}\"",
+                    profileDir, url);
+                _dcEdgeProc = Process.Start(new ProcessStartInfo(exe, args)
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = ProcessWindowStyle.Hidden
+                });
+            }
+            catch
+            {
+                _dcEdgeProc = null;
+            }
+        }
+
+        public void StopBackgroundDataChannel()
+        {
+            _dcCamKey = "";
+            SetDataChannelConnected(false);
+            try
+            {
+                if (_dcEdgeProc != null && !_dcEdgeProc.HasExited)
+                {
+                    _dcEdgeProc.Kill();
+                }
+            }
+            catch { }
+            finally
+            {
+                _dcEdgeProc = null;
+            }
+        }
+
+        private void SetDataChannelConnected(bool connected)
+        {
+            if (IsDataChannelConnected == connected) return;
+            IsDataChannelConnected = connected;
+            Action<bool> handler = DataChannelStateChanged;
+            if (handler != null) handler(connected);
         }
 
         private void EnsureStarted()
@@ -86,21 +158,15 @@ namespace CatCamDesktop
                     return;
                 }
 
-                if (path == "/api/signal" && ctx.Request.HttpMethod == "POST")
+                if (path == "/dc")
                 {
-                    string origin = ctx.Request.Headers["Origin"] ?? "";
-                    string expectedOrigin = "http://127.0.0.1:" + _port;
-                    if (!string.IsNullOrEmpty(origin) && !origin.Equals(expectedOrigin, StringComparison.OrdinalIgnoreCase))
-                    {
-                        WriteText(ctx.Response, 403, "application/json", "{\"error\":\"forbidden origin\"}");
-                        return;
-                    }
-                    string tok = ctx.Request.Headers["X-CatCam-Token"] ?? "";
-                    if (!tok.Equals(_sessionToken, StringComparison.Ordinal))
-                    {
-                        WriteText(ctx.Response, 403, "application/json", "{\"error\":\"forbidden token\"}");
-                        return;
-                    }
+                    WriteText(ctx.Response, 200, "text/html; charset=utf-8", BuildDataChannelHtml(_sessionToken));
+                    return;
+                }
+
+                if ((path == "/api/signal" || path == "/api/signal-dc") && ctx.Request.HttpMethod == "POST")
+                {
+                    if (!ValidateLocalPost(ctx)) return;
                     string reqBody;
                     using (var sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
                     {
@@ -108,14 +174,54 @@ namespace CatCamDesktop
                     }
                     var reqMap = Json.Deserialize<Dictionary<string, object>>(reqBody);
                     string offerSdp = reqMap != null && reqMap.ContainsKey("offer") ? Convert.ToString(reqMap["offer"]) : "";
-                    if (_activeCam == null || string.IsNullOrEmpty(offerSdp))
+                    bool isDc = path == "/api/signal-dc";
+                    PairCameraInfo targetCam = isDc ? _dcCam : _activeCam;
+                    if (targetCam == null || string.IsNullOrEmpty(offerSdp))
                     {
                         WriteText(ctx.Response, 400, "application/json", "{\"error\":\"invalid\"}");
                         return;
                     }
 
-                    string resultJson = await ExchangeOfferAsync(_activeCam, offerSdp);
+                    string resultJson = await ExchangeOfferAsync(targetCam, offerSdp, isDc);
                     WriteText(ctx.Response, 200, "application/json; charset=utf-8", resultJson);
+                    return;
+                }
+
+                if (path == "/api/dc-state" && ctx.Request.HttpMethod == "POST")
+                {
+                    if (!ValidateLocalPost(ctx)) return;
+                    string reqBody;
+                    using (var sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
+                    {
+                        reqBody = sr.ReadToEnd();
+                    }
+                    var reqMap = Json.Deserialize<Dictionary<string, object>>(reqBody);
+                    bool connected = reqMap != null && reqMap.ContainsKey("connected") && Convert.ToBoolean(reqMap["connected"]);
+                    SetDataChannelConnected(connected);
+                    WriteText(ctx.Response, 200, "application/json", "{\"ok\":true}");
+                    return;
+                }
+
+                if (path == "/api/ai-event" && ctx.Request.HttpMethod == "POST")
+                {
+                    if (!ValidateLocalPost(ctx)) return;
+                    string reqBody;
+                    using (var sr = new StreamReader(ctx.Request.InputStream, Encoding.UTF8))
+                    {
+                        reqBody = sr.ReadToEnd();
+                    }
+                    var reqMap = Json.Deserialize<Dictionary<string, object>>(reqBody);
+                    if (reqMap != null)
+                    {
+                        bool detected = reqMap.ContainsKey("detected") && Convert.ToBoolean(reqMap["detected"]);
+                        string mode = reqMap.ContainsKey("mode") ? Convert.ToString(reqMap["mode"]) : "none";
+                        string summary = reqMap.ContainsKey("summary") ? Convert.ToString(reqMap["summary"]) : "";
+                        string camName = reqMap.ContainsKey("cameraName") ? Convert.ToString(reqMap["cameraName"]) : "";
+                        long atMs = reqMap.ContainsKey("at") ? Convert.ToInt64(reqMap["at"]) : DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                        Action<bool, string, string, string, long> handler = AiEventReceived;
+                        if (handler != null) handler(detected, mode, summary, camName, atMs);
+                    }
+                    WriteText(ctx.Response, 200, "application/json", "{\"ok\":true}");
                     return;
                 }
 
@@ -132,11 +238,29 @@ namespace CatCamDesktop
             }
         }
 
-        private async Task<string> ExchangeOfferAsync(PairCameraInfo cam, string offerSdp)
+        private bool ValidateLocalPost(HttpListenerContext ctx)
+        {
+            string origin = ctx.Request.Headers["Origin"] ?? "";
+            string expectedOrigin = "http://127.0.0.1:" + _port;
+            if (!string.IsNullOrEmpty(origin) && !origin.Equals(expectedOrigin, StringComparison.OrdinalIgnoreCase))
+            {
+                WriteText(ctx.Response, 403, "application/json", "{\"error\":\"forbidden origin\"}");
+                return false;
+            }
+            string tok = ctx.Request.Headers["X-CatCam-Token"] ?? "";
+            if (!tok.Equals(_sessionToken, StringComparison.Ordinal))
+            {
+                WriteText(ctx.Response, 403, "application/json", "{\"error\":\"forbidden token\"}");
+                return false;
+            }
+            return true;
+        }
+
+        private async Task<string> ExchangeOfferAsync(PairCameraInfo cam, string offerSdp, bool isDataChannelOnly)
         {
             await _fb.EnsureAuthAsync();
             string room = ComputeRoomId(cam.Id, cam.Key);
-            string viewerId = _fb.Uid;
+            string viewerId = isDataChannelOnly ? (_fb.Uid + "-dc") : _fb.Uid;
             string offerId = Guid.NewGuid().ToString("D");
             long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             string docPath = string.Format("rooms/{0}/viewers/{1}", room, viewerId);
@@ -234,7 +358,7 @@ namespace CatCamDesktop
             resp.OutputStream.Close();
         }
 
-        private static void LaunchAppWindow(string url)
+        private static string FindEdgeExecutable()
         {
             string[] edgePaths = new string[]
             {
@@ -243,13 +367,108 @@ namespace CatCamDesktop
             };
             foreach (string exe in edgePaths)
             {
-                if (File.Exists(exe))
-                {
-                    Process.Start(new ProcessStartInfo(exe, "--app=\"" + url + "\" --window-size=900,620") { UseShellExecute = false });
-                    return;
-                }
+                if (File.Exists(exe)) return exe;
+            }
+            return "";
+        }
+
+        private static void LaunchAppWindow(string url)
+        {
+            string exe = FindEdgeExecutable();
+            if (!string.IsNullOrEmpty(exe))
+            {
+                Process.Start(new ProcessStartInfo(exe, "--app=\"" + url + "\" --window-size=900,620") { UseShellExecute = false });
+                return;
             }
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+
+        private static string BuildDataChannelHtml(string sessionToken)
+        {
+            string safeToken = WebUtility.HtmlEncode(sessionToken ?? "");
+            return @"<!doctype html>
+<html lang='ko'>
+<head><meta charset='utf-8'><title>CatCam DC</title></head>
+<body>
+<script>
+const TOKEN = '" + safeToken + @"';
+let pc = null;
+let dc = null;
+let retryMs = 10000;
+let retryTimer = null;
+
+async function postJson(path, body) {
+  try {
+    await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CatCam-Token': TOKEN },
+      body: JSON.stringify(body)
+    });
+  } catch (e) {}
+}
+
+function scheduleReconnect() {
+  if (retryTimer) return;
+  postJson('/api/dc-state', { connected: false });
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    connectDc();
+  }, retryMs);
+  retryMs = Math.min(60000, retryMs * 2);
+}
+
+async function connectDc() {
+  if (pc) { try { pc.close(); } catch(e){} pc = null; dc = null; }
+  try {
+    pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    dc = pc.createDataChannel('catcam-ai', { ordered: true });
+    dc.onopen = () => {
+      retryMs = 10000;
+      postJson('/api/dc-state', { connected: true });
+    };
+    dc.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data);
+        if (msg && msg.type === 'ai') postJson('/api/ai-event', msg);
+      } catch (e) {}
+    };
+    dc.onclose = () => scheduleReconnect();
+    pc.oniceconnectionstatechange = () => {
+      const s = pc.iceConnectionState;
+      if (s === 'disconnected' || s === 'failed' || s === 'closed') scheduleReconnect();
+    };
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    await new Promise(resolve => {
+      if (pc.iceGatheringState === 'complete') return resolve();
+      const check = () => {
+        if (pc.iceGatheringState === 'complete') {
+          pc.removeEventListener('icegatheringstatechange', check);
+          resolve();
+        }
+      };
+      pc.addEventListener('icegatheringstatechange', check);
+      setTimeout(resolve, 3500);
+    });
+    const res = await fetch('/api/signal-dc', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CatCam-Token': TOKEN },
+      body: JSON.stringify({ offer: pc.localDescription.sdp })
+    });
+    const data = await res.json();
+    if (data.error || !data.answer) {
+      scheduleReconnect();
+      return;
+    }
+    await pc.setRemoteDescription({ type: 'answer', sdp: data.answer });
+  } catch (e) {
+    scheduleReconnect();
+  }
+}
+connectDc();
+</script>
+</body>
+</html>";
         }
 
         private static string BuildHtml(PairCameraInfo cam, string sessionToken)
@@ -336,6 +555,7 @@ connect();
         public void Dispose()
         {
             _running = false;
+            StopBackgroundDataChannel();
             try
             {
                 if (_listener != null) _listener.Stop();

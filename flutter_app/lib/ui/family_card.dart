@@ -47,7 +47,7 @@ class FamilyCard extends StatelessWidget {
                           borderRadius: BorderRadius.circular(99),
                         ),
                         child: Text(
-                          '${store.members.length}/${HomeStore.maxMembers}명',
+                          '${store.registeredDeviceCount}/${HomeStore.maxRegisteredDevices}대',
                           style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: TossColors.ink600),
                         ),
                       ),
@@ -150,7 +150,7 @@ class FamilyCard extends StatelessWidget {
                       spacing: 8,
                       runSpacing: 8,
                       children: [
-                        if (store.isOwner && store.members.length < HomeStore.maxMembers)
+                        if (store.isOwner && store.hasDeviceSlot)
                           FilledButton(
                             onPressed: () => _chooseInvite(context),
                             child: const Text('가족 초대하기'),

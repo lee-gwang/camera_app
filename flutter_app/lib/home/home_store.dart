@@ -6,6 +6,7 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../app_config.dart';
 import '../native/native_bridge.dart';
 import '../pairing/pair_info.dart';
 import '../pairing/pairing_store.dart';
@@ -29,9 +30,9 @@ class HomeStore extends ChangeNotifier {
   HomeStore._();
   static final instance = HomeStore._();
 
-  /// 집 한 곳에 들어올 수 있는 사람 수 (카메라 1대를 볼 수 있는 사람 수와 같다).
-  static const maxMembers = PairingStore.maxViewers;
-  static const maxPcViewers = 5;
+  /// 집 한 곳에 등록할 수 있는 총 기기 수 (가족 폰 + PC 합계, 카메라 1대 정원과 동일).
+  static const maxRegisteredDevices = PairingStore.maxViewers;
+  static const maxMembers = maxRegisteredDevices;
   static const inviteValid = Duration(minutes: 10);
 
   /// 읽어 오는 기록 날 수 (기록 화면에서 이전 날짜로 넘겨 볼 수 있는 범위).
@@ -41,7 +42,7 @@ class HomeStore extends ChangeNotifier {
   static const _kPendingHome = 'pending_home';
 
   /// 카톡 링크 초대 주소 (Firebase Hosting, hosting/join/index.html). 앱이 깔려 있으면 앱이 바로 열린다.
-  static const inviteHost = 'catcam-f6d62.web.app';
+  static const inviteHost = AppConfig.hostingHost;
 
   final _pairing = PairingStore.instance;
   FirebaseFirestore get _db => FirebaseFirestore.instance;
@@ -59,18 +60,21 @@ class HomeStore extends ChangeNotifier {
   int _aiLiveAtMs = 0;
   String _aiLiveCameraName = '';
 
+  /// 카메라에서 1회 전송한 행동 상태를 유지하는 시간 (일반 행동은 3분, 낮잠(sleep)은 깨어날 때까지 유지).
+  static const _aiStateTtlMs = 3 * 60 * 1000;
+
   bool get aiLiveDetected =>
       _aiLiveDetected &&
       _aiLiveAtMs > 0 &&
-      DateTime.now().millisecondsSinceEpoch - _aiLiveAtMs < 15000;
+      (_aiLiveMode == 'sleep' || DateTime.now().millisecondsSinceEpoch - _aiLiveAtMs < _aiStateTtlMs);
   String get aiLiveMode => aiLiveDetected ? _aiLiveMode : 'walk';
   String get aiLiveCameraName => _aiLiveCameraName;
-  bool get aiDeveloperMode => _pairing.aiDeveloperMode;
+  bool get aiDeveloperMode => AppConfig.showDevTools && _pairing.aiDeveloperMode;
 
   /// 현재 UI/위젯이 표시해야 하는 동작 키.
   /// 개발자 AI 모드가 켜져 있으면 실시간 AI 감지만 반영하고, 미감지 시 기본값 'walk'(산책)를 반환한다.
   String get effectiveAnimModeKey {
-    if (_pairing.aiDeveloperMode) return aiLiveMode;
+    if (aiDeveloperMode) return aiLiveMode;
     return status?.status.name ?? 'sleep';
   }
 
@@ -85,6 +89,8 @@ class HomeStore extends ChangeNotifier {
   String ownerUid = '';
   List<HomeMember> members = const [];
   List<PcViewerInfo> pcViewers = const [];
+  int get registeredDeviceCount => members.length + pcViewers.length;
+  bool get hasDeviceSlot => registeredDeviceCount < maxRegisteredDevices;
   CurrentStatus? status;
   Map<String, int> totals = const {};
   Map<String, List<String>> badges = const {};
@@ -204,9 +210,10 @@ class HomeStore extends ChangeNotifier {
     if (_aiSubCamId == cam.id && _aiSub != null) return;
     _stopAiWatch();
     _aiSubCamId = cam.id;
-    _aiExpireTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+    _aiExpireTimer = Timer.periodic(const Duration(seconds: 5), (_) {
       if (_aiLiveDetected &&
-          DateTime.now().millisecondsSinceEpoch - _aiLiveAtMs >= 15000) {
+          _aiLiveMode != 'sleep' &&
+          DateTime.now().millisecondsSinceEpoch - _aiLiveAtMs >= _aiStateTtlMs) {
         _aiLiveDetected = false;
         _aiLiveMode = 'walk';
         unawaited(NativeBridge.updateAiDetection(detected: false, mode: 'walk'));
@@ -227,7 +234,7 @@ class HomeStore extends ChangeNotifier {
         }
         final fresh = st.detected &&
             st.atMs > 0 &&
-            DateTime.now().millisecondsSinceEpoch - st.atMs < 15000;
+            (st.mode == 'sleep' || DateTime.now().millisecondsSinceEpoch - st.atMs < _aiStateTtlMs);
         final nextMode = fresh ? st.mode : 'walk';
         final changed = _aiLiveDetected != fresh ||
             _aiLiveMode != nextMode ||
@@ -409,8 +416,8 @@ class HomeStore extends ChangeNotifier {
       return '인터넷에 연결된 뒤 다시 해 주세요';
     }
     final alreadyLinked = pcViewers.any((p) => p.uid == pcUid);
-    if (!alreadyLinked && pcViewers.length >= maxPcViewers) {
-      return 'PC는 최대 $maxPcViewers대까지 연결할 수 있어요. 사용하지 않는 PC를 먼저 해제해 주세요.';
+    if (!alreadyLinked && !hasDeviceSlot) {
+      return '가족과 PC를 합쳐 최대 $maxRegisteredDevices대까지 등록할 수 있어요 (가족 ${members.length} + PC ${pcViewers.length}). 사용하지 않는 기기를 먼저 해제해 주세요.';
     }
     final safeName = pcName.length > 40 ? pcName.substring(0, 40) : pcName;
     final batch = _db.batch()
@@ -542,7 +549,9 @@ class HomeStore extends ChangeNotifier {
   /// 주인: 요청 수락 → 가족으로 추가하고, 쓴 링크 코드는 지운다 (한 번만 쓸 수 있게).
   Future<String?> approve(JoinRequest r) async {
     if (!isOwner) return null;
-    if (members.length >= maxMembers) return '가족이 다 찼어요 ($maxMembers명까지)';
+    if (!hasDeviceSlot) {
+      return '등록 가능한 기기($maxRegisteredDevices대)가 다 찼어요 (가족 ${members.length} + PC ${pcViewers.length})';
+    }
     final batch = _db.batch()
       ..update(_home, {
         'members': FieldValue.arrayUnion([r.uid]),
@@ -582,7 +591,7 @@ class HomeStore extends ChangeNotifier {
     } on FirebaseException catch (e) {
       debugPrint('join failed: $e');
       return e.code == 'permission-denied'
-          ? '초대 QR이 만료됐거나 가족이 다 찼어요 ($maxMembers명까지). 주인에게 새 초대 QR을 받아 주세요.'
+          ? '초대 QR이 만료됐거나 등록 가능한 기기(가족·PC 합계 $maxRegisteredDevices대)가 다 찼어요. 주인에게 확인해 주세요.'
           : '가족에 들어가지 못했어요 (${e.code})';
     }
     await _moveTo(targetHome);

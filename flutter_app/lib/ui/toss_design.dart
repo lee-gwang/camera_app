@@ -711,6 +711,7 @@ class TossBottomNavBar extends StatelessWidget {
     const items = [
       (_NavGlyph.home, '홈'),
       (_NavGlyph.record, '기록'),
+      (_NavGlyph.memories, '추억'),
       (_NavGlyph.skin, '스킨'),
       (_NavGlyph.medal, '달성'),
       (_NavGlyph.settings, '설정'),
@@ -778,7 +779,7 @@ class TossBottomNavBar extends StatelessWidget {
   }
 }
 
-enum _NavGlyph { home, record, skin, medal, settings }
+enum _NavGlyph { home, record, memories, skin, medal, settings }
 
 class _NavIconPainter extends CustomPainter {
   const _NavIconPainter(this.glyph, {required this.selected});
@@ -848,6 +849,20 @@ class _NavIconPainter extends CustomPainter {
               ..lineTo(16.2, 15.2),
             idleStroke,
           );
+        }
+      case _NavGlyph.memories:
+        final frame = RRect.fromRectAndRadius(const Rect.fromLTWH(3.8, 5.5, 18.4, 15.0), const Radius.circular(4.0));
+        final playTri = Path()
+          ..moveTo(11.0, 10.0)
+          ..lineTo(16.6, 13.0)
+          ..lineTo(11.0, 16.0)
+          ..close();
+        if (selected) {
+          c.drawRRect(frame, Paint()..color = activeColor);
+          c.drawPath(playTri, Paint()..color = Colors.white);
+        } else {
+          c.drawRRect(frame, idleStroke);
+          c.drawPath(playTri, Paint()..color = TossColors.ink300);
         }
       case _NavGlyph.skin:
         // 고양이 귀 실루엣 아이콘

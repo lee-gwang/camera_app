@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -153,10 +154,17 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
   late final ViewerClient _client = ViewerClient(_renderer);
   bool _ready = false;
 
+  static const _bgGraceDuration = Duration(seconds: 30);
+  static const _connectCooldown = Duration(seconds: 3);
+
   UsageSession? _usage;
+  Timer? _bgGraceTimer;
+  Timer? _cooldownTimer;
+  DateTime? _lastConnectAt;
   int _attempt = 0;
   String _status = '연결 안 됨';
   bool _connected = false;
+  bool _connecting = false;
 
   @override
   void initState() {
@@ -165,12 +173,14 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
     _renderer.initialize().then((_) {
       if (!mounted) return;
       setState(() => _ready = true);
-      _connect();
+      _connect(bypassCooldown: true);
     });
   }
 
   @override
   void dispose() {
+    _bgGraceTimer?.cancel();
+    _cooldownTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _disconnect(updateUi: false);
     Future<void>.delayed(const Duration(milliseconds: 500), _renderer.dispose);
@@ -180,11 +190,27 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
-      _disconnect();
-    } else if (state == AppLifecycleState.resumed && !_connected && _status != '연결 중…') {
-      _connect();
+      // 잠깐 다른 앱에 갔다 돌아올 때 매번 재시그널링하지 않도록 30초간 연결을 유지한다.
+      if (_connected || _connecting) {
+        _usage?.pause();
+        _bgGraceTimer?.cancel();
+        _bgGraceTimer = Timer(_bgGraceDuration, () {
+          if (mounted) _disconnect();
+        });
+      }
+    } else if (state == AppLifecycleState.resumed) {
+      _bgGraceTimer?.cancel();
+      _bgGraceTimer = null;
+      if (_connected) {
+        _usage?.resume();
+      } else if (!_connecting) {
+        _connect(bypassCooldown: true);
+      }
     }
   }
+
+  bool get _inCooldown =>
+      _lastConnectAt != null && DateTime.now().difference(_lastConnectAt!) < _connectCooldown;
 
   void _endUsage() {
     _usage?.finish();
@@ -192,22 +218,39 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
   }
 
   void _disconnect({bool updateUi = true}) {
+    _bgGraceTimer?.cancel();
+    _bgGraceTimer = null;
     _attempt++;
     _endUsage();
     _client.close();
     if (updateUi && mounted) {
       setState(() {
         _connected = false;
+        _connecting = false;
         _status = '연결 안 됨';
       });
+    } else {
+      _connected = false;
+      _connecting = false;
     }
   }
 
-  Future<void> _connect() async {
+  Future<void> _connect({bool bypassCooldown = false}) async {
+    if (_connecting) return;
+    if (!bypassCooldown && _inCooldown) return;
+    _bgGraceTimer?.cancel();
+    _bgGraceTimer = null;
+    _lastConnectAt = DateTime.now();
+    _cooldownTimer?.cancel();
+    _cooldownTimer = Timer(_connectCooldown, () {
+      if (mounted) setState(() {});
+    });
+
     final attempt = ++_attempt;
     setState(() {
       _status = '연결 중…';
       _connected = false;
+      _connecting = true;
     });
     _endUsage();
     final camera = widget.saved.info;
@@ -236,8 +279,14 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
               session.finish();
             default:
           }
+          final connected = state == _PcState.RTCPeerConnectionStateConnected;
+          final stillConnecting = !connected &&
+              state != _PcState.RTCPeerConnectionStateFailed &&
+              state != _PcState.RTCPeerConnectionStateDisconnected &&
+              state != _PcState.RTCPeerConnectionStateClosed;
           setState(() {
-            _connected = state == _PcState.RTCPeerConnectionStateConnected;
+            _connected = connected;
+            _connecting = stillConnecting;
             _status = switch (state) {
               _PcState.RTCPeerConnectionStateConnected => '실시간 연결됨',
               _PcState.RTCPeerConnectionStateFailed =>
@@ -253,6 +302,7 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
       session.finish();
       if (attempt != _attempt || !mounted) return;
       setState(() {
+        _connecting = false;
         _status = switch (e) {
           UnauthorizedException() => '인증 오류: $e',
           ViewerRejectedException() => '접속 제한: $e',
@@ -262,6 +312,21 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
         };
       });
     }
+  }
+
+  Future<void> _openFullscreen() async {
+    if (!_ready) return;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _FullscreenCameraPage(
+          renderer: _renderer,
+          cameraName: widget.saved.displayName,
+          connected: _connected,
+          onTalking: _client.setTalking,
+        ),
+      ),
+    );
   }
 
   @override
@@ -279,9 +344,36 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
           borderRadius: BorderRadius.circular(16),
           child: AspectRatio(
             aspectRatio: 16 / 9,
-            child: ColoredBox(
-              color: const Color(0xFF151922),
-              child: _ready ? RTCVideoView(_renderer) : null,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ColoredBox(
+                  color: const Color(0xFF151922),
+                  child: _ready
+                      ? GestureDetector(
+                          onDoubleTap: _openFullscreen,
+                          child: RTCVideoView(_renderer),
+                        )
+                      : null,
+                ),
+                if (_ready)
+                  Positioned(
+                    right: 8,
+                    bottom: 8,
+                    child: Material(
+                      color: const Color(0xA6191F28),
+                      borderRadius: BorderRadius.circular(10),
+                      child: InkWell(
+                        onTap: _openFullscreen,
+                        borderRadius: BorderRadius.circular(10),
+                        child: const Padding(
+                          padding: EdgeInsets.all(7),
+                          child: Icon(Icons.fullscreen_rounded, color: Colors.white, size: 22),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),
@@ -311,9 +403,19 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
         const SizedBox(height: 10),
         Row(
           children: [
-            Expanded(child: OutlinedButton(onPressed: _disconnect, child: const Text('끊기'))),
+            Expanded(
+              child: OutlinedButton(
+                onPressed: (_connected || _connecting) ? _disconnect : null,
+                child: const Text('끊기'),
+              ),
+            ),
             const SizedBox(width: 10),
-            Expanded(child: FilledButton(onPressed: _connect, child: const Text('다시 연결'))),
+            Expanded(
+              child: FilledButton(
+                onPressed: (_connecting || _inCooldown) ? null : _connect,
+                child: Text(_connecting ? '연결 중…' : '다시 연결'),
+              ),
+            ),
           ],
         ),
       ],
@@ -404,6 +506,133 @@ class _TalkButtonState extends State<TalkButton> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// 모바일 CCTV 전체 화면 보기 (기존 WebRTC 렌더러를 그대로 사용해 재연결/Firebase 호출 없음).
+class _FullscreenCameraPage extends StatefulWidget {
+  const _FullscreenCameraPage({
+    required this.renderer,
+    required this.cameraName,
+    required this.connected,
+    required this.onTalking,
+  });
+
+  final RTCVideoRenderer renderer;
+  final String cameraName;
+  final bool connected;
+  final Future<void> Function(bool on) onTalking;
+
+  @override
+  State<_FullscreenCameraPage> createState() => _FullscreenCameraPageState();
+}
+
+class _FullscreenCameraPageState extends State<_FullscreenCameraPage> {
+  bool _showOverlay = true;
+
+  @override
+  void initState() {
+    super.initState();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+  }
+
+  @override
+  void dispose() {
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    SystemChrome.setPreferredOrientations(const [
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.portraitDown,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          GestureDetector(
+            onTap: () => setState(() => _showOverlay = !_showOverlay),
+            child: RTCVideoView(widget.renderer, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain),
+          ),
+          if (_showOverlay) ...[
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: const Color(0xB3191F28),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Container(
+                              width: 8,
+                              height: 8,
+                              decoration: BoxDecoration(
+                                color: widget.connected ? TossColors.green : TossColors.ink300,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              widget.cameraName,
+                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 14),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      Material(
+                        color: const Color(0xB3191F28),
+                        borderRadius: BorderRadius.circular(12),
+                        child: InkWell(
+                          onTap: () => Navigator.of(context).pop(),
+                          borderRadius: BorderRadius.circular(12),
+                          child: const Padding(
+                            padding: EdgeInsets.all(8),
+                            child: Icon(Icons.fullscreen_exit_rounded, color: Colors.white, size: 24),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 24,
+              right: 24,
+              bottom: 14,
+              child: SafeArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 320),
+                    child: TalkButton(enabled: widget.connected, onTalking: widget.onTalking),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

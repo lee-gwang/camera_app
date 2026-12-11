@@ -43,6 +43,11 @@ class PairingStore extends ChangeNotifier {
   static const _kBehaviorNotifEnabled = 'behavior_notif_enabled';
   static const _kCatSkin = 'cat_skin';
   static const _kCatBreed = 'cat_breed';
+  static const _kAiDailyDate = 'ai_behavior_daily_date';
+  static const _kAiDailyCount = 'ai_behavior_daily_count';
+
+  /// 하루 최대 행동 변화 전송/알림 횟수 (초과 시 기본 상태 유지).
+  static const maxDailyAiBehaviorEvents = 30;
 
   static String normalizeSkin(String? raw) => raw == 'classic' ? 'classic' : 'nanobanana';
 
@@ -117,6 +122,31 @@ class PairingStore extends ChangeNotifier {
     behaviorNotifEnabled = on;
     _p.setBool(_kBehaviorNotifEnabled, on);
     notifyListeners();
+  }
+
+  static String _todayKey() {
+    final now = DateTime.now();
+    final m = now.month.toString().padLeft(2, '0');
+    final d = now.day.toString().padLeft(2, '0');
+    return '${now.year}-$m-$d';
+  }
+
+  int get todayAiBehaviorCount {
+    final today = _todayKey();
+    if (_p.getString(_kAiDailyDate) != today) return 0;
+    return _p.getInt(_kAiDailyCount) ?? 0;
+  }
+
+  bool get canPublishAiBehaviorToday => todayAiBehaviorCount < maxDailyAiBehaviorEvents;
+
+  /// 오늘 행동 변화 전송 횟수를 1 증가시킨다.
+  int recordAiBehaviorPublished() {
+    final today = _todayKey();
+    final prev = _p.getString(_kAiDailyDate) == today ? (_p.getInt(_kAiDailyCount) ?? 0) : 0;
+    final next = prev + 1;
+    _p.setString(_kAiDailyDate, today);
+    _p.setInt(_kAiDailyCount, next);
+    return next;
   }
 
   void setRole(DeviceRole r) {

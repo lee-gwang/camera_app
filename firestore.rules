@@ -108,7 +108,7 @@ service cloud.firestore {
           && (!('status' in d) || d.status is map)
           && (!('totals' in d) || d.totals is map)
           && (!('badges' in d) || (d.badges is map && d.badges.size() <= 40))
-          && (!('pcViewers' in d) || (d.pcViewers is map && d.pcViewers.size() <= 5));
+          && (!('pcViewers' in d) || (d.pcViewers is map && (d.members.size() + d.pcViewers.size()) <= 3));
       }
 
       function ownerUpdate() {

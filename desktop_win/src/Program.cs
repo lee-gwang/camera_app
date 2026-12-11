@@ -35,7 +35,13 @@ namespace CatCamDesktop
         private LiveCameraHost _camHost;
         private NotifyIcon _tray;
         private DispatcherTimer _syncTimer;
+        private DispatcherTimer _aiExpireTimer;
         private HomeSnapshot _latestSnap;
+        private bool _dcAiDetected;
+        private string _dcAiMode = "walk";
+        private string _dcAiSummary = "";
+        private long _dcAiAtMs;
+        private string _dcAiCamName = "";
         private EventWaitHandle _activateEvent;
         private EventWaitHandle _ackEvent;
         private RegisteredWaitHandle _activateWait;
@@ -274,9 +280,57 @@ namespace CatCamDesktop
                 ShowDashboard();
             }
 
-            _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+            _camHost.DataChannelStateChanged += delegate(bool connected)
+            {
+                app.Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    LogTrace("WebRTC DataChannel state=" + (connected ? "CONNECTED" : "DISCONNECTED"));
+                }));
+            };
+            _camHost.AiEventReceived += delegate(bool detected, string mode, string summary, string camName, long atMs)
+            {
+                app.Dispatcher.BeginInvoke(new Action(delegate
+                {
+                    _dcAiDetected = detected && !string.IsNullOrEmpty(mode) && mode != "none";
+                    _dcAiMode = _dcAiDetected ? mode : "walk";
+                    _dcAiSummary = _dcAiDetected ? (summary ?? "") : "";
+                    _dcAiAtMs = atMs;
+                    _dcAiCamName = camName ?? "";
+                    if (_latestSnap != null)
+                    {
+                        _latestSnap.AiLiveDetected = _dcAiDetected;
+                        _latestSnap.AiLiveMode = _dcAiMode;
+                        _latestSnap.AiLiveAtMs = _dcAiAtMs;
+                        _latestSnap.AiLiveCameraName = _dcAiCamName;
+                    }
+                    ApplyCurrentDisplayState();
+                    LogTrace("DataChannel AI event detected=" + _dcAiDetected + " mode=" + _dcAiMode + " summary=" + _dcAiSummary);
+                }));
+            };
+
+            // AI 상태 폴링은 하지 않으며, 집 메타(카메라/가족/수동 상태)만 10분마다 동기화한다.
+            _syncTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
             _syncTimer.Tick += delegate { Task unused = PollHomeOnceAsync(); };
             _syncTimer.Start();
+
+            // 일반 행동은 3분(180초) 경과 시 기본 상태로 복귀, 낮잠(sleep)은 깨어날 때까지 유지
+            _aiExpireTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+            _aiExpireTimer.Tick += delegate
+            {
+                if (_latestSnap == null || !_latestSnap.AiLiveDetected || _latestSnap.AiLiveAtMs <= 0) return;
+                if (string.Equals(_latestSnap.AiLiveMode, "sleep", StringComparison.OrdinalIgnoreCase)) return;
+                long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (nowMs - _latestSnap.AiLiveAtMs >= 180000)
+                {
+                    _dcAiDetected = false;
+                    _dcAiMode = "walk";
+                    _dcAiSummary = "";
+                    _latestSnap.AiLiveDetected = false;
+                    _latestSnap.AiLiveMode = "walk";
+                    ApplyCurrentDisplayState();
+                }
+            };
+            _aiExpireTimer.Start();
         }
 
         private void EnsureCatVisible()
@@ -291,10 +345,12 @@ namespace CatCamDesktop
             if (string.IsNullOrEmpty(_cfg.HomeId) || !_fb.IsConfigured) return;
             try
             {
-                HomeSnapshot snap = await _fb.GetHomeAsync(_cfg.HomeId);
+                // PC는 AI 상태를 Firestore로 폴링하지 않고 WebRTC DataChannel로만 수신한다.
+                HomeSnapshot snap = await _fb.GetHomeAsync(_cfg.HomeId, includeAiState: false);
                 if (snap == null) return;
                 if (string.IsNullOrEmpty(snap.HomeId))
                 {
+                    if (_camHost != null) _camHost.StopBackgroundDataChannel();
                     _latestSnap = null;
                     _cfg.HomeId = "";
                     ConfigStore.Save(_cfg);
@@ -303,7 +359,28 @@ namespace CatCamDesktop
                     _dashWin.OnRemoteDisconnected();
                     return;
                 }
+                if (_dcAiAtMs > 0)
+                {
+                    long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    bool fresh = _dcAiDetected &&
+                        (string.Equals(_dcAiMode, "sleep", StringComparison.OrdinalIgnoreCase) || (nowMs - _dcAiAtMs) < 180000);
+                    snap.AiLiveDetected = fresh;
+                    snap.AiLiveMode = fresh ? _dcAiMode : "walk";
+                    snap.AiLiveAtMs = _dcAiAtMs;
+                    snap.AiLiveCameraName = _dcAiCamName;
+                }
                 _latestSnap = snap;
+                if (_camHost != null)
+                {
+                    if (snap.Cameras.Count > 0)
+                    {
+                        _camHost.StartBackgroundDataChannel(snap.Cameras[0], _cfg.PcName);
+                    }
+                    else
+                    {
+                        _camHost.StopBackgroundDataChannel();
+                    }
+                }
                 ApplyCurrentDisplayState();
                 LogTrace("PollHome ok status=" + snap.StatusKey + " cams=" + snap.Cameras.Count + " catSize=" + _catWin.ActualWidth + "x" + _catWin.ActualHeight + " dashVis=" + _dashWin.IsVisible);
             }
@@ -318,19 +395,32 @@ namespace CatCamDesktop
                 CatAnimMode mode = aiActive
                     ? CatStatusHelper.FromPetStatus(_latestSnap.AiLiveMode)
                     : CatAnimMode.Walk;
+                string bubbleText = (aiActive && !string.IsNullOrWhiteSpace(_dcAiSummary))
+                    ? _dcAiSummary
+                    : "";
                 string title = aiActive
-                    ? "AI 감지: " + CatStatusHelper.DisplayTitle(_latestSnap.AiLiveMode, mode)
+                    ? "AI 감지: " + (!string.IsNullOrWhiteSpace(_dcAiSummary)
+                        ? _dcAiSummary
+                        : CatStatusHelper.DisplayTitle(_latestSnap.AiLiveMode, mode))
                     : "산책 중 (AI 대기 기본값)";
-                _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode));
+                _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode), bubbleText);
                 _dashWin.UpdateSnapshot(_latestSnap, mode, title);
                 return;
             }
 
             if (_latestSnap != null && !string.IsNullOrEmpty(_latestSnap.HomeId))
             {
-                CatAnimMode mode = CatStatusHelper.FromPetStatus(_latestSnap.StatusKey);
-                string title = CatStatusHelper.DisplayTitle(_latestSnap.StatusKey, mode);
-                _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode));
+                bool aiActive = _latestSnap.AiLiveDetected;
+                CatAnimMode mode = aiActive
+                    ? CatStatusHelper.FromPetStatus(_latestSnap.AiLiveMode)
+                    : CatStatusHelper.FromPetStatus(_latestSnap.StatusKey);
+                string bubbleText = (aiActive && !string.IsNullOrWhiteSpace(_dcAiSummary))
+                    ? _dcAiSummary
+                    : "";
+                string title = aiActive && !string.IsNullOrWhiteSpace(_dcAiSummary)
+                    ? _dcAiSummary
+                    : CatStatusHelper.DisplayTitle(aiActive ? _latestSnap.AiLiveMode : _latestSnap.StatusKey, mode);
+                _catWin.SetDisplayStatus(mode, CatStatusHelper.ShortLabel(mode), bubbleText);
                 _dashWin.UpdateSnapshot(_latestSnap, mode, title);
             }
             else
@@ -399,6 +489,7 @@ namespace CatCamDesktop
         {
             LogTrace("ShutdownAll called");
             try { if (_syncTimer != null) _syncTimer.Stop(); } catch { }
+            try { if (_aiExpireTimer != null) _aiExpireTimer.Stop(); } catch { }
             try { if (_activateWait != null) _activateWait.Unregister(null); } catch { }
             try { if (_activateEvent != null) _activateEvent.Dispose(); } catch { }
             try { if (_ackEvent != null) _ackEvent.Dispose(); } catch { }

@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:app_links/app_links.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'app_config.dart';
 import 'firebase_options.dart';
 import 'home/home_store.dart';
 import 'native/native_bridge.dart';
@@ -13,6 +17,7 @@ import 'rtc/rtc.dart';
 import 'ui/achievement_screen.dart';
 import 'ui/camera_screen.dart';
 import 'ui/common.dart';
+import 'ui/memories_screen.dart';
 import 'ui/record_screen.dart';
 import 'ui/settings_screen.dart';
 import 'ui/skin_screen.dart';
@@ -23,15 +28,20 @@ import 'usage/usage_log.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Firebase가 안 되면 같은 와이파이(LAN) 연결만 쓴다.
+  var firebaseReady = false;
   try {
     await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    firebaseReady = true;
   } catch (e) {
     debugPrint('Firebase init failed, LAN only: $e');
+  }
+  if (firebaseReady) {
+    await _initCrashlytics();
   }
   await Rtc.init();
   await PairingStore.instance.load();
   unawaited(NativeBridge.setViewerMode(PairingStore.instance.role == DeviceRole.viewer));
-  unawaited(NativeBridge.setAiDeveloperMode(PairingStore.instance.aiDeveloperMode));
+  unawaited(NativeBridge.setAiDeveloperMode(AppConfig.showDevTools && PairingStore.instance.aiDeveloperMode));
   unawaited(NativeBridge.setCatSkin(PairingStore.instance.catSkin));
   unawaited(NativeBridge.setCatBreed(PairingStore.instance.catBreed));
   unawaited(UsageLog.ensureSignedIn());
@@ -40,6 +50,24 @@ Future<void> main() async {
 }
 
 final _messengerKey = GlobalKey<ScaffoldMessengerState>();
+
+/// Firebase Crashlytics 연동 (무료). 디버그 빌드에서는 수집을 끄고, 릴리스에서 Flutter/비동기 치명적 오류를 자동 수집한다.
+Future<void> _initCrashlytics() async {
+  try {
+    final crashlytics = FirebaseCrashlytics.instance;
+    await crashlytics.setCrashlyticsCollectionEnabled(AppConfig.crashlyticsEnabled);
+    FlutterError.onError = (details) {
+      FlutterError.presentError(details);
+      crashlytics.recordFlutterFatalError(details);
+    };
+    PlatformDispatcher.instance.onError = (error, stack) {
+      crashlytics.recordError(error, stack, fatal: true);
+      return true;
+    };
+  } catch (e) {
+    debugPrint('Crashlytics init failed: $e');
+  }
+}
 final _lightTheme = buildTossTheme();
 
 bool _homeStarted = false;
@@ -150,9 +178,10 @@ class _ViewerShellState extends State<ViewerShell> {
         children: [
           ViewerScreen(
             onOpenRecord: () => setState(() => _tab = 1),
-            onOpenSettings: () => setState(() => _tab = 4),
+            onOpenSettings: () => setState(() => _tab = 5),
           ),
           const RecordScreen(),
+          const MemoriesScreen(),
           const SkinScreen(),
           const AchievementScreen(),
           SettingsScreen(onChangeRole: widget.onChangeRole),

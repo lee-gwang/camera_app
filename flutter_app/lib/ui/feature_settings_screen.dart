@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../app_config.dart';
 import '../native/native_bridge.dart';
 import '../pairing/pairing_store.dart';
 import 'cat_scene.dart';
@@ -98,22 +99,24 @@ class _FeatureSettingsScreenState extends State<FeatureSettingsScreen> with Widg
                   ),
                 ),
 
-                // 1. 개발자 AI 모드 (카메라 AI 인식과 고양이 상태를 1:1 연결, 미감지 시 기본값 산책)
-                _FeatureToggleCard(
-                  graphic: TossGraphicKind.previewSpark,
-                  title: '개발자 AI 모드',
-                  badgeText: 'DEV',
-                  subtitle: pairing.aiDeveloperMode
-                      ? '켜짐 · 카메라 AI 감지만 고양이에 반영 (미감지 시 산책)'
-                      : '카메라 AI가 행동을 인식할 때만 연결해요 (미감지 시 산책)',
-                  value: pairing.aiDeveloperMode,
-                  onInfo: () => showFeatureInfoPreview(context, FeatureInfoKind.aiDev),
-                  onChanged: (on) {
-                    pairing.setAiDeveloperMode(on);
-                    _refreshNative();
-                  },
-                ),
-                const SizedBox(height: 12),
+                // 1. 개발자 AI 모드 (테스트/dev 빌드에서만 노출, 정식 prod 빌드에서는 자동 숨김)
+                if (AppConfig.showDevTools) ...[
+                  _FeatureToggleCard(
+                    graphic: TossGraphicKind.previewSpark,
+                    title: '개발자 AI 모드',
+                    badgeText: 'DEV',
+                    subtitle: pairing.aiDeveloperMode
+                        ? '켜짐 · 카메라 AI 감지만 고양이에 반영 (미감지 시 산책)'
+                        : '카메라 AI가 행동을 인식할 때만 연결해요 (미감지 시 산책)',
+                    value: pairing.aiDeveloperMode,
+                    onInfo: () => showFeatureInfoPreview(context, FeatureInfoKind.aiDev),
+                    onChanged: (on) {
+                      pairing.setAiDeveloperMode(on);
+                      _refreshNative();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                ],
 
                 // 2. AI 행동 자동 인식
                 _FeatureToggleCard(

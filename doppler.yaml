@@ -1,0 +1,3 @@
+setup:
+  - project: cat-cam
+    config: dev

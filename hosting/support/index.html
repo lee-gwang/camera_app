@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>냥캠 고객 지원</title>
+<script src="/site-config.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Pretendard", "Noto Sans KR", sans-serif;
+    background: #F5F6F8;
+    color: #191F28;
+    line-height: 1.65;
+    padding: 24px 16px 48px;
+  }
+  main {
+    max-width: 560px;
+    margin: 0 auto;
+    background: #FFFFFF;
+    border-radius: 24px;
+    padding: 32px 24px;
+    box-shadow: 0 8px 28px rgba(25, 31, 40, 0.04);
+  }
+  .top-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 20px;
+    font-size: 13.5px;
+  }
+  .top-nav a { color: #3182F6; text-decoration: none; font-weight: 600; }
+  h1 {
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.6px;
+    margin: 0 0 8px;
+  }
+  p { color: #4E5968; font-size: 14.5px; margin: 0 0 18px; }
+  .card {
+    background: #F5F6F8;
+    border-radius: 16px;
+    padding: 18px;
+    margin-bottom: 14px;
+  }
+  .card h2 { font-size: 15.5px; font-weight: 700; margin: 0 0 6px; color: #191F28; }
+  .card p { margin: 0; font-size: 14px; }
+  a.btn {
+    display: block;
+    text-align: center;
+    padding: 15px;
+    border-radius: 16px;
+    background: #3182F6;
+    color: #FFFFFF;
+    font-weight: 700;
+    font-size: 15.5px;
+    text-decoration: none;
+    margin-top: 20px;
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="top-nav">
+    <a href="/">← 냥캠 홈</a>
+    <a href="/privacy">개인정보처리방침</a>
+  </div>
+  <h1>냥캠 고객 지원</h1>
+  <p>앱 사용 중 궁금한 점이나 오류 제보, 데이터 삭제 요청이 있으시면 언제든 이메일로 문의해 주세요.</p>
+
+  <div class="card">
+    <h2>자주 묻는 질문</h2>
+    <p><strong>Q. 영상이 서버에 저장되나요?</strong><br>아니요. 실시간 영상과 음성은 기기끼리 직접 연결(P2P)되며 서버에 녹화되거나 저장되지 않습니다.</p>
+  </div>
+  <div class="card">
+    <h2>연결이 잘 안 될 때</h2>
+    <p>카메라 폰의 인터넷(와이파이) 연결과 화면 유지 상태를 확인해 주세요. 일부 회사·공공 와이파이에서는 방화벽으로 실시간 연결이 제한될 수 있습니다.</p>
+  </div>
+  <div class="card">
+    <h2>데이터 삭제 요청</h2>
+    <p>서버에 저장된 가족/기록 데이터 삭제를 원하시면 아래 이메일로 문의해 주세요. 확인 후 지체 없이 처리해 드립니다.</p>
+  </div>
+
+  <a class="btn" data-cfg-mailto data-cfg-subject="[냥캠 문의]" data-cfg-label="button" href="#">이메일로 문의하기</a>
+</main>
+</body>
+</html>

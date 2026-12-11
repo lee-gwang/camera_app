@@ -21,22 +21,10 @@ class _SkinScreenState extends State<SkinScreen> {
 
   void _selectNanoSkin() {
     PairingStore.instance.setCatSkin('nanobanana');
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('나노바나나 파츠 리깅 스킨을 적용했어요.'),
-        duration: Duration(seconds: 2),
-      ),
-    );
   }
 
   void _selectBreed(CatBreedSpec breed) {
     PairingStore.instance.setCatBreed(breed.id);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text('${breed.name} 스킨을 적용했어요.'),
-        duration: const Duration(seconds: 2),
-      ),
-    );
   }
 
   void _setPreviewMode(CatAnimMode mode) {
@@ -145,15 +133,7 @@ class _SkinScreenState extends State<SkinScreen> {
                   breed: activeBreed,
                   selected: currentSkin == 'classic',
                   mode: _previewMode,
-                  onSelect: () {
-                    PairingStore.instance.setCatSkin('classic');
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text('${activeBreed.name} 코드 벡터 스킨을 적용했어요.'),
-                        duration: const Duration(seconds: 2),
-                      ),
-                    );
-                  },
+                  onSelect: () => PairingStore.instance.setCatSkin('classic'),
                 ),
                 const SizedBox(height: 22),
                 Text(

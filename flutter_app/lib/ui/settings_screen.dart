@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:url_launcher/url_launcher.dart';
 
+import '../app_config.dart';
 import '../home/home_store.dart';
 import '../native/native_bridge.dart';
 import '../pairing/pair_info.dart';
@@ -96,6 +98,15 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
       hint: '예: 엄마, 아빠',
     );
     if (v != null) pairing.setMyName(v);
+  }
+
+  Future<void> _openWebUri(Uri uri) async {
+    try {
+      final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
+      if (!ok && mounted) showToast(context, '페이지를 열지 못했어요');
+    } catch (_) {
+      if (mounted) showToast(context, '페이지를 열지 못했어요');
+    }
   }
 
   Future<void> _confirmChangeRole() async {
@@ -206,7 +217,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   onTap: _editMyName,
                 ),
                 if (home.available) ...[
-                  if (home.ready && home.isOwner && home.members.length < HomeStore.maxMembers)
+                  if (home.ready && home.isOwner && home.hasDeviceSlot)
                     _SettingRow(
                       graphic: TossGraphicKind.kakaoTalk,
                       title: '가족 초대하기',
@@ -221,7 +232,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         : home.ready
                             ? (home.isOwner ? '함께 보는 가족 확인 및 관리' : '주인의 집에 가족으로 참여 중')
                             : (home.error ?? '가족 정보를 불러오는 중…'),
-                    trailingText: home.ready ? '${home.members.length}/${HomeStore.maxMembers}명' : null,
+                    trailingText: home.ready ? '${home.registeredDeviceCount}/${HomeStore.maxRegisteredDevices}대' : null,
                     onTap: home.ready || home.pendingHome != null ? () => _showFamilyManageSheet(context) : null,
                   ),
                 ],
@@ -266,6 +277,27 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   title: '기기 역할 바꾸기',
                   subtitle: '이 폰을 촬영용 카메라 기기로 전환해요',
                   onTap: _confirmChangeRole,
+                ),
+
+                const _SectionGap(),
+
+                // 4. 앱 정보 · 약관
+                const _SectionHeader('앱 정보'),
+                _IconSettingRow(
+                  icon: Icons.privacy_tip_outlined,
+                  title: '개인정보처리방침',
+                  subtitle: '영상·음성은 서버에 저장되지 않아요',
+                  onTap: () => _openWebUri(AppConfig.privacyPolicyUri),
+                ),
+                _IconSettingRow(
+                  icon: Icons.description_outlined,
+                  title: '이용약관',
+                  onTap: () => _openWebUri(AppConfig.termsUri),
+                ),
+                _IconSettingRow(
+                  icon: Icons.help_outline_rounded,
+                  title: '고객 지원 · 문의',
+                  onTap: () => _openWebUri(AppConfig.supportUri),
                 ),
               ],
             ),
@@ -421,9 +453,9 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                           child: const Text('다른 가족에 들어가기'),
                         ),
                       ),
-                    if (home.isOwner && home.members.length == 1 && home.members.length < HomeStore.maxMembers)
+                    if (home.isOwner && home.members.length == 1 && home.hasDeviceSlot)
                       const SizedBox(width: 10),
-                    if (home.isOwner && home.members.length < HomeStore.maxMembers)
+                    if (home.isOwner && home.hasDeviceSlot)
                       Expanded(
                         child: FilledButton(
                           onPressed: () {
@@ -649,8 +681,8 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                   const SizedBox(height: 4),
                   Text(
                     pcs.isEmpty
-                        ? '윈도우 냥캠 앱에 뜬 QR 코드를 이 폰으로 찍으면 내 고양이와 카메라가 PC에 연결돼요.'
-                        : '최대 ${HomeStore.maxPcViewers}대의 PC와 읽기 전용으로 연결할 수 있어요.',
+                        ? '윈도우 냥캠 앱에 뜬 QR 코드를 이 폰으로 찍으면 내 고양이와 카메라가 PC에 연결돼요. (가족·PC 합계 최대 ${HomeStore.maxRegisteredDevices}대, 현재 ${home.registeredDeviceCount}대)'
+                        : '가족과 PC를 합쳐 최대 ${HomeStore.maxRegisteredDevices}대까지 등록할 수 있어요 (현재 ${home.registeredDeviceCount}/${HomeStore.maxRegisteredDevices}대).',
                     style: const TextStyle(fontSize: 13, color: TossColors.ink500),
                   ),
                   const SizedBox(height: 12),
@@ -685,7 +717,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
                         ],
                       ),
                     ),
-                  if (pcs.length < HomeStore.maxPcViewers) ...[
+                  if (home.hasDeviceSlot) ...[
                     const SizedBox(height: 6),
                     SizedBox(
                       width: double.infinity,
@@ -815,6 +847,70 @@ class _SettingRow extends StatelessWidget {
                   ),
                 ),
               ],
+              if (onTap != null) ...[
+                const SizedBox(width: 4),
+                const Icon(Icons.chevron_right_rounded, color: TossColors.ink300, size: 22),
+              ],
+            ],
+          ),
+        ),
+      );
+}
+
+class _IconSettingRow extends StatelessWidget {
+  const _IconSettingRow({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: TossColors.tileGray,
+                  borderRadius: BorderRadius.circular(13),
+                ),
+                alignment: Alignment.center,
+                child: Icon(icon, size: 21, color: TossColors.ink600),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: TossColors.ink900,
+                        letterSpacing: -0.25,
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle!,
+                        style: const TextStyle(fontSize: 12.5, color: TossColors.ink500, height: 1.35),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
               if (onTap != null) ...[
                 const SizedBox(width: 4),
                 const Icon(Icons.chevron_right_rounded, color: TossColors.ink300, size: 22),
