@@ -29,7 +29,8 @@ class GeminiBehaviorAnalyzer(
 ) {
     companion object {
         private const val TAG = "GeminiBehaviorAnalyzer"
-        private const val MODEL_NAME = "gemini-2.5-flash-lite"
+        // gemini-2.5-flash-lite는 신규 API 키에서 404(종료) 반환 → 최신 Flash-Lite 별칭 사용
+        private const val MODEL_NAME = "gemini-flash-lite-latest"
         private const val GEMINI_BASE_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/$MODEL_NAME:generateContent"
 
@@ -181,6 +182,11 @@ class GeminiBehaviorAnalyzer(
                 val parsed = callGemini(jpegBytes, activePreset, activeApiKey, activeProxyUrl)
                 if (parsed != null) {
                     val latency = SystemClock.elapsedRealtime() - t0
+                    Log.i(
+                        TAG,
+                        "VLM ok [${activePreset.id}] ${parsed.behavior} (${parsed.confidence}%) " +
+                            "'${parsed.summary}' in ${latency}ms",
+                    )
                     onResult(parsed.copy(latencyMs = latency))
                 }
             } catch (t: Throwable) {

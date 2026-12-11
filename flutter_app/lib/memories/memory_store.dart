@@ -70,6 +70,9 @@ class MemoryStore extends ChangeNotifier {
   /// 하루 최대 클립 목록 보관 개수.
   static const maxClipsPerDay = 60;
 
+  /// 공기계(카메라 폰) 로컬 클립 최대 총 용량 (300MB 초과 시 가장 오래된 클립부터 자동 삭제).
+  static const maxCameraStorageBytes = 300 * 1024 * 1024;
+
   String? _baseDir;
 
   /// 날짜별(`yyyy-MM-dd`) 클립 목록 캐시 (카메라 P2P 응답 + 로컬 다운로드분 병합).
@@ -142,7 +145,8 @@ class MemoryStore extends ChangeNotifier {
     return File('${dir.path}/$clipId.json');
   }
 
-  /// 카메라 폰: 3일 지난 로컬 클립 폴더를 자동 삭제해 공기계 저장공간을 보호한다.
+  /// 카메라 폰: 3일 지난 로컬 클립 폴더를 자동 삭제하고,
+  /// 전체 용량이 [maxCameraStorageBytes](300MB)를 초과하면 가장 오래된 파일부터 순차 삭제한다.
   Future<void> pruneOldCameraClips() async {
     try {
       final base = await _ensureBaseDir();
@@ -157,8 +161,57 @@ class MemoryStore extends ChangeNotifier {
           }
         }
       }
+      await _enforceCameraStorageLimit(camDir);
     } catch (e) {
       debugPrint('MemoryStore.pruneOldCameraClips failed: $e');
+    }
+  }
+
+  /// 공기계 로컬 클립 총 용량이 [maxCameraStorageBytes]를 넘으면 가장 오래된 MP4부터 삭제하고 index.json도 동기화한다.
+  Future<void> _enforceCameraStorageLimit(Directory camDir) async {
+    final entries = <({File file, String day, String id, int modifiedMs, int size})>[];
+    var totalBytes = 0;
+
+    await for (final dayEntity in camDir.list()) {
+      if (dayEntity is! Directory) continue;
+      final dayKey = dayEntity.path.split(Platform.pathSeparator).last;
+      await for (final f in dayEntity.list()) {
+        if (f is File && f.path.endsWith('.mp4')) {
+          final stat = await f.stat();
+          final name = f.path.split(Platform.pathSeparator).last;
+          final id = name.substring(0, name.length - 4);
+          totalBytes += stat.size;
+          entries.add((
+            file: f,
+            day: dayKey,
+            id: id,
+            modifiedMs: stat.modified.millisecondsSinceEpoch,
+            size: stat.size,
+          ));
+        }
+      }
+    }
+
+    if (totalBytes <= maxCameraStorageBytes) return;
+
+    // 가장 오래된 파일부터 정렬하여 한도 아래로 내려올 때까지 삭제
+    entries.sort((a, b) => a.modifiedMs.compareTo(b.modifiedMs));
+    final removedByDay = <String, Set<String>>{};
+    for (final e in entries) {
+      if (totalBytes <= maxCameraStorageBytes) break;
+      try {
+        await e.file.delete();
+        totalBytes -= e.size;
+        (removedByDay[e.day] ??= <String>{}).add(e.id);
+      } catch (_) {}
+    }
+
+    // 삭제된 클립은 해당 날짜 index.json에서도 제거
+    for (final entry in removedByDay.entries) {
+      final clips = await readCameraDayClips(entry.key);
+      final filtered = clips.where((c) => !entry.value.contains(c.id)).toList();
+      final idxFile = await _cameraIndexFile(entry.key);
+      await idxFile.writeAsString(jsonEncode(filtered.map((e) => e.toJson()).toList()));
     }
   }
 
@@ -174,6 +227,7 @@ class MemoryStore extends ChangeNotifier {
       }
       final idxFile = await _cameraIndexFile(clip.day);
       await idxFile.writeAsString(jsonEncode(list.map((e) => e.toJson()).toList()));
+      await pruneOldCameraClips();
     } catch (e) {
       debugPrint('MemoryStore.registerCameraClip failed: $e');
     }

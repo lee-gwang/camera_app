@@ -818,52 +818,37 @@ object PetDetector : EventChannel.StreamHandler {
     }
 
     /**
-     * 조명(빛) 변화에 둔감한 경량 움직임 필터 (worker 스레드 전용, 64x48 Y 평면 그리드).
+     * 경량 움직임 필터 (worker 스레드 전용, 64x48 Y 평면 그리드).
      *
-     * 1) 셀당 2x2 블록 평균으로 카메라 센서 노이즈 완화
-     * 2) 프레임 전역 평균·표준편차 정규화((Y - mean) / std)로 전체 밝기·자동노출(AE) 변화 제거
-     * 3) 3x3 로컬 평균 차분(고주파 구조 잔차)으로 완만한 햇빛 이동·그림자 변화 제거
-     * 4) 8-이웃 공간 응집 필터로 점 단위 깜빡임 제거 + 급격한 전등 온/오프 충격 시 배경 빠른 적응
+     * - 복잡한 빛/구조 필터를 빼고, 단순 평균 보정(Y - mean) + 배경 차분으로 움직임을 빠르고 확실하게 감지한다.
+     * - 단독 노이즈 픽셀만 최소한으로 걸러내고(이웃 1개 이상, 총 6셀 이상), 모니터 스크롤·작은 움직임에도 즉시 YOLO를 깨운다.
      */
     private class IlluminationInvariantMotionFilter {
         companion object {
             private const val GRID_W = 64
             private const val GRID_H = 48
             private const val GRID_SIZE = GRID_W * GRID_H
-            private const val INTERIOR_COUNT = (GRID_W - 2) * (GRID_H - 2)
 
-            private const val MIN_STD = 14f
-            private const val NORM_DIFF_THRESHOLD = 0.45f
-            private const val STRUCT_DIFF_THRESHOLD = 0.28f
-            private const val MIN_NEIGHBORS = 2
-            private const val MIN_COHERENT_CELLS = 12
+            private const val DIFF_THRESHOLD = 14f
+            private const val MIN_NEIGHBORS = 1
+            private const val MIN_COHERENT_CELLS = 6
 
-            // 전등 스위치 On/Off 등 급격한 전역 조명 충격 판정 기준
-            private const val LIGHT_SHOCK_MEAN_DELTA = 18f
-            private const val LIGHT_SHOCK_COVERAGE_RATIO = 0.35f
-
-            private const val ALPHA_IDLE = 0.12f
-            private const val ALPHA_MOTION = 0.03f
-            private const val ALPHA_LIGHT_SHOCK = 0.50f
+            private const val ALPHA_IDLE = 0.15f
+            private const val ALPHA_MOTION = 0.04f
         }
 
-        private val rawY = FloatArray(GRID_SIZE)
-        private val normY = FloatArray(GRID_SIZE)
-        private val structY = FloatArray(GRID_SIZE)
-        private val bgNorm = FloatArray(GRID_SIZE)
-        private val bgStruct = FloatArray(GRID_SIZE)
+        private val centeredY = FloatArray(GRID_SIZE)
+        private val bgY = FloatArray(GRID_SIZE)
         private val changed = ByteArray(GRID_SIZE)
 
         private var initialized = false
         private var lastW = 0
         private var lastH = 0
-        private var prevMean = 0f
 
         fun reset() {
             initialized = false
             lastW = 0
             lastH = 0
-            prevMean = 0f
         }
 
         fun process(i420: VideoFrame.I420Buffer): Boolean {
@@ -881,7 +866,7 @@ object PetDetector : EventChannel.StreamHandler {
             val strideY = i420.strideY
             val yBase = yBuf.position()
 
-            // 1) 64x48 블록 평균 다운샘플링 (셀당 2x2 샘플 평균)
+            // 1) 64x48 2x2 블록 평균 다운샘플링
             var sum = 0.0
             var idx = 0
             for (gy in 0 until GRID_H) {
@@ -903,62 +888,36 @@ object PetDetector : EventChannel.StreamHandler {
                     val p10 = yBuf.get(row1 + sx0).toInt() and 0xFF
                     val p11 = yBuf.get(row1 + sx1).toInt() and 0xFF
                     val avg = (p00 + p01 + p10 + p11) * 0.25f
-                    rawY[idx++] = avg
+                    centeredY[idx++] = avg
                     sum += avg
                 }
             }
 
-            // 2) 전역 평균·표준편차 정규화 (전체 밝기/게인 변화 제거)
+            // 2) 최소한의 전역 평균 밝기 오프셋만 제거 (움직임 감도는 그대로 유지)
             val mean = (sum / GRID_SIZE).toFloat()
-            var varSum = 0.0
             for (i in 0 until GRID_SIZE) {
-                val d = rawY[i] - mean
-                varSum += d * d
-            }
-            val std = maxOf(MIN_STD, sqrt((varSum / GRID_SIZE).toFloat()))
-            val invStd = 1f / std
-            for (i in 0 until GRID_SIZE) {
-                normY[i] = ((rawY[i] - mean) * invStd).coerceIn(-3.5f, 3.5f)
-            }
-
-            // 3) 3x3 로컬 평균 차분 (국소 고주파 구조 특징 — 완만한 빛/그림자 변화 제거)
-            Arrays.fill(structY, 0f)
-            for (gy in 1 until GRID_H - 1) {
-                val rPrev = (gy - 1) * GRID_W
-                val rCur = gy * GRID_W
-                val rNext = (gy + 1) * GRID_W
-                for (gx in 1 until GRID_W - 1) {
-                    val localSum =
-                        normY[rPrev + gx - 1] + normY[rPrev + gx] + normY[rPrev + gx + 1] +
-                        normY[rCur + gx - 1] + normY[rCur + gx] + normY[rCur + gx + 1] +
-                        normY[rNext + gx - 1] + normY[rNext + gx] + normY[rNext + gx + 1]
-                    structY[rCur + gx] = normY[rCur + gx] - (localSum / 9f)
-                }
+                centeredY[i] -= mean
             }
 
             if (!initialized) {
-                System.arraycopy(normY, 0, bgNorm, 0, GRID_SIZE)
-                System.arraycopy(structY, 0, bgStruct, 0, GRID_SIZE)
-                prevMean = mean
+                System.arraycopy(centeredY, 0, bgY, 0, GRID_SIZE)
                 initialized = true
                 return false
             }
 
-            // 4) 배경 대비 변화 셀 마킹 (정규화 밝기 + 로컬 구조 둘 다 변해야 변화로 인정)
+            // 3) 배경 대비 변화 셀 마킹
             Arrays.fill(changed, 0.toByte())
             for (gy in 1 until GRID_H - 1) {
                 val rCur = gy * GRID_W
                 for (gx in 1 until GRID_W - 1) {
                     val i = rCur + gx
-                    if (abs(structY[i] - bgStruct[i]) > STRUCT_DIFF_THRESHOLD &&
-                        abs(normY[i] - bgNorm[i]) > NORM_DIFF_THRESHOLD
-                    ) {
+                    if (abs(centeredY[i] - bgY[i]) > DIFF_THRESHOLD) {
                         changed[i] = 1
                     }
                 }
             }
 
-            // 5) 3x3 8-이웃 공간 응집 필터 (단독 노이즈 픽셀 제거)
+            // 4) 최소 노이즈 제거 (이웃 1개 이상)
             var coherentCount = 0
             for (gy in 1 until GRID_H - 1) {
                 val rPrev = (gy - 1) * GRID_W
@@ -976,24 +935,11 @@ object PetDetector : EventChannel.StreamHandler {
                 }
             }
 
-            val meanDelta = abs(mean - prevMean)
-            prevMean = mean
-            val coverageRatio = coherentCount.toFloat() / INTERIOR_COUNT.toFloat()
-
-            // 급격한 전등 On/Off 등으로 프레임 전체가 동시에 변한 경우 움직임 대신 배경을 빠르게 재적응
-            val isLightShock =
-                meanDelta >= LIGHT_SHOCK_MEAN_DELTA && coverageRatio >= LIGHT_SHOCK_COVERAGE_RATIO
-            val motionDetected = !isLightShock && coherentCount >= MIN_COHERENT_CELLS
-
-            val alpha = when {
-                isLightShock -> ALPHA_LIGHT_SHOCK
-                motionDetected -> ALPHA_MOTION
-                else -> ALPHA_IDLE
-            }
+            val motionDetected = coherentCount >= MIN_COHERENT_CELLS
+            val alpha = if (motionDetected) ALPHA_MOTION else ALPHA_IDLE
             val oneMinusAlpha = 1f - alpha
             for (i in 0 until GRID_SIZE) {
-                bgNorm[i] = bgNorm[i] * oneMinusAlpha + normY[i] * alpha
-                bgStruct[i] = bgStruct[i] * oneMinusAlpha + structY[i] * alpha
+                bgY[i] = bgY[i] * oneMinusAlpha + centeredY[i] * alpha
             }
 
             return motionDetected

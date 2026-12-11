@@ -173,7 +173,6 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
     _renderer.initialize().then((_) {
       if (!mounted) return;
       setState(() => _ready = true);
-      _connect(bypassCooldown: true);
     });
   }
 
@@ -203,8 +202,6 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
       _bgGraceTimer = null;
       if (_connected) {
         _usage?.resume();
-      } else if (!_connecting) {
-        _connect(bypassCooldown: true);
       }
     }
   }
@@ -413,7 +410,7 @@ class _PairedCameraViewState extends State<PairedCameraView> with WidgetsBinding
             Expanded(
               child: FilledButton(
                 onPressed: (_connecting || _inCooldown) ? null : _connect,
-                child: Text(_connecting ? '연결 중…' : '다시 연결'),
+                child: Text(_connecting ? '연결 중…' : '연결'),
               ),
             ),
           ],
