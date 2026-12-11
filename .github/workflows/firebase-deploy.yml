@@ -1,6 +1,7 @@
 # 웹(카톡 초대 페이지·링크 확인 파일, hosting/)이나 Firestore 규칙(firestore.rules)이 바뀌어 main에 push되면
 # Firebase에 자동으로 배포한다. 앱만 바뀐 push에서는 돌지 않는다.
-# 시크릿: FIREBASE_TOKEN (PC에서 `npx firebase-tools login:ci`로 받은 값)
+# 시크릿: FIREBASE_SERVICE_ACCOUNT (Firebase 콘솔 → 프로젝트 설정 → 서비스 계정 → 새 비공개 키 생성 JSON, 권장)
+#         또는 FIREBASE_TOKEN (구 방식)
 name: Firebase deploy
 
 on:
@@ -30,10 +31,14 @@ jobs:
 
       - name: Deploy hosting + Firestore rules
         env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
         run: |
-          if [ -z "$FIREBASE_TOKEN" ]; then
-            echo "::error::FIREBASE_TOKEN 시크릿이 없어요"
+          if [ -n "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/firebase-sa.json"
+            export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-sa.json"
+          elif [ -z "$FIREBASE_TOKEN" ]; then
+            echo "::error::FIREBASE_SERVICE_ACCOUNT (또는 FIREBASE_TOKEN) 시크릿이 없어요"
             exit 1
           fi
           npx -y firebase-tools@latest deploy --only hosting,firestore:rules --project catcam-f6d62 --non-interactive
