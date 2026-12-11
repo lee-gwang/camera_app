@@ -1,11 +1,18 @@
 package com.example.cat_cam
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.core.app.ActivityCompat
 import androidx.core.content.edit
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -73,6 +80,11 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "getAppFilesDir" -> result.success(context.filesDir.absolutePath)
+                "saveVideoToGallery" -> lifecycleScope.launch {
+                    val path = call.arguments as? String
+                    val err = withContext(Dispatchers.IO) { saveVideoToGallery(context, path) }
+                    result.success(err)
+                }
                 "stopPetDetection" -> {
                     PetDetector.stop()
                     result.success(null)
@@ -215,6 +227,48 @@ class MainActivity : FlutterActivity() {
             "isViewerMode" to s.isViewerMode,
             "aiDeveloperMode" to s.aiDeveloperMode,
         )
+    }
+
+    private fun saveVideoToGallery(context: Context, path: String?): String? {
+        if (path.isNullOrBlank()) return "저장할 영상 파일 경로가 없어요"
+        val src = File(path)
+        if (!src.exists()) return "영상 파일을 찾을 수 없어요"
+        val fileName = src.name.ifBlank { "catcam_${System.currentTimeMillis()}.mp4" }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, fileName)
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                    put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/CatCam")
+                    put(MediaStore.Video.Media.IS_PENDING, 1)
+                }
+                val resolver = context.contentResolver
+                val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return "갤러리에 파일을 만들지 못했어요"
+                try {
+                    resolver.openOutputStream(uri)?.use { out ->
+                        src.inputStream().use { input -> input.copyTo(out) }
+                    } ?: return "갤러리 파일 쓰기에 실패했어요"
+                    values.clear()
+                    values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                } catch (e: Exception) {
+                    resolver.delete(uri, null, null)
+                    throw e
+                }
+            } else {
+                @Suppress("DEPRECATION")
+                val moviesDir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES),
+                    "CatCam",
+                )
+                moviesDir.mkdirs()
+                val dst = File(moviesDir, fileName)
+                src.copyTo(dst, overwrite = true)
+                MediaScannerConnection.scanFile(context, arrayOf(dst.absolutePath), arrayOf("video/mp4"), null)
+            }
+            null
+        }.getOrElse { it.message ?: "갤러리 저장에 실패했어요" }
     }
 
     companion object {

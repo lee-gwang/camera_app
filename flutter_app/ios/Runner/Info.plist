@@ -70,6 +70,8 @@
 	<string>보는 폰에서 버튼을 누르고 말하면 카메라 폰 스피커로 목소리를 전해요. 카메라 폰도 소리를 틀 때 아이폰 음성 처리 때문에 마이크 권한이 필요해요.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>같은 와이파이의 냥캠 카메라·뷰어와 영상을 주고받아요.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>추억 탭에서 받은 반려동물 영상을 아이폰 사진 앱(갤러리)에 저장할 때 필요해요.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSSupportsLiveActivities</key>

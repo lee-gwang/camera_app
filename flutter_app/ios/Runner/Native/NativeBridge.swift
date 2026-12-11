@@ -1,5 +1,6 @@
 import Flutter
 import Foundation
+import Photos
 
 /// Flutter 화면 ↔ Flutter로 못 만드는 iOS 기능(Live Activity, PIP)을 잇는 통로.
 /// Dart 쪽은 lib/native/native_bridge.dart.
@@ -74,6 +75,44 @@ enum NativeBridge {
             Task { @MainActor in
                 await CatLiveActivityDemo.shared.stop()
                 result(nil)
+            }
+        case "getAppFilesDir":
+            let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+                ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+            if let dir {
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                result(dir.path)
+            } else {
+                result(nil)
+            }
+        case "saveVideoToGallery":
+            guard let path = call.arguments as? String, !path.isEmpty else {
+                result("저장할 영상 파일 경로가 없어요")
+                return
+            }
+            let fileUrl = URL(fileURLWithPath: path)
+            guard FileManager.default.fileExists(atPath: path) else {
+                result("영상 파일을 찾을 수 없어요")
+                return
+            }
+            PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
+                guard status == .authorized || status == .limited else {
+                    DispatchQueue.main.async {
+                        result("사진 앱 저장 권한이 필요해요 (설정 > 냥캠 > 사진)")
+                    }
+                    return
+                }
+                PHPhotoLibrary.shared().performChanges({
+                    PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: fileUrl)
+                }) { success, error in
+                    DispatchQueue.main.async {
+                        if success {
+                            result(nil)
+                        } else {
+                            result(error?.localizedDescription ?? "갤러리 저장에 실패했어요")
+                        }
+                    }
+                }
             }
         case "togglePip":
             result(FloatingCat.shared.toggle())

@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:video_player/video_player.dart';
 
 import '../memories/memory_store.dart';
+import '../native/native_bridge.dart';
 import '../pairing/pair_info.dart';
 import '../pairing/pairing_store.dart';
 import 'cat_scene.dart';
@@ -97,13 +100,40 @@ class _MemoriesScreenState extends State<MemoriesScreen> {
     }
   }
 
-  Future<void> _shareOrSave(MemoryClip clip) async {
+  Future<void> _saveToGallery(MemoryClip clip) async {
+    final path = _memories.localPathOf(clip.id);
+    if (path == null) return;
+    final err = await NativeBridge.saveVideoToGallery(path);
+    if (!mounted) return;
+    if (err != null) {
+      showToast(context, err);
+    } else {
+      showToast(context, '갤러리에 영상을 저장했어요');
+    }
+  }
+
+  Future<void> _shareClip(MemoryClip clip) async {
     final path = _memories.localPathOf(clip.id);
     if (path == null) return;
     await SharePlus.instance.share(
       ShareParams(
-        files: [XFile(path)],
+        files: [XFile(path, mimeType: 'video/mp4')],
         text: '${clip.cameraName} · ${clip.label.isNotEmpty ? clip.label : CatAnimMode.fromKey(clip.mode).badgeLabel}',
+      ),
+    );
+  }
+
+  Future<void> _openPlayer(MemoryClip clip) async {
+    final path = _memories.localPathOf(clip.id);
+    if (path == null) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _MemoryVideoPlayerPage(
+          clip: clip,
+          filePath: path,
+          onSaveToGallery: () => _saveToGallery(clip),
+          onShare: () => _shareClip(clip),
+        ),
       ),
     );
   }
@@ -289,19 +319,41 @@ class _MemoriesScreenState extends State<MemoriesScreen> {
                   ],
                 )
               else if (downloaded)
-                Row(
+                Column(
                   children: [
-                    Expanded(
+                    SizedBox(
+                      width: double.infinity,
                       child: FilledButton.icon(
-                        onPressed: () => _shareOrSave(clip),
-                        icon: const Icon(Icons.save_alt_rounded, size: 18),
-                        label: const Text('갤러리 저장 · 공유'),
+                        onPressed: () => _openPlayer(clip),
+                        icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                        label: const Text('앱에서 바로 재생'),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    OutlinedButton(
-                      onPressed: () => _memories.deleteLocalClip(clip),
-                      child: const Text('삭제'),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _saveToGallery(clip),
+                            icon: const Icon(Icons.photo_library_outlined, size: 17),
+                            label: const Text('갤러리 저장'),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _shareClip(clip),
+                            icon: const Icon(Icons.ios_share_rounded, size: 17),
+                            label: const Text('공유'),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          onPressed: () => _memories.deleteLocalClip(clip),
+                          icon: const Icon(Icons.delete_outline_rounded, color: TossColors.ink500),
+                          tooltip: '앱에서 삭제',
+                        ),
+                      ],
                     ),
                   ],
                 )
@@ -321,6 +373,181 @@ class _MemoriesScreenState extends State<MemoriesScreen> {
                 ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MemoryVideoPlayerPage extends StatefulWidget {
+  const _MemoryVideoPlayerPage({
+    required this.clip,
+    required this.filePath,
+    required this.onSaveToGallery,
+    required this.onShare,
+  });
+
+  final MemoryClip clip;
+  final String filePath;
+  final Future<void> Function() onSaveToGallery;
+  final Future<void> Function() onShare;
+
+  @override
+  State<_MemoryVideoPlayerPage> createState() => _MemoryVideoPlayerPageState();
+}
+
+class _MemoryVideoPlayerPageState extends State<_MemoryVideoPlayerPage> {
+  late final VideoPlayerController _controller;
+  bool _ready = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = VideoPlayerController.file(File(widget.filePath));
+    unawaited(_init());
+  }
+
+  Future<void> _init() async {
+    try {
+      await _controller.initialize();
+      await _controller.setLooping(true);
+      await _controller.play();
+      if (mounted) setState(() => _ready = true);
+    } catch (e) {
+      if (mounted) setState(() => _error = '영상을 재생할 수 없어요: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(_controller.dispose());
+    super.dispose();
+  }
+
+  String _fmt(Duration d) {
+    final m = d.inMinutes.toString().padLeft(2, '0');
+    final s = (d.inSeconds % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.clip.label.isNotEmpty
+        ? widget.clip.label
+        : CatAnimMode.fromKey(widget.clip.mode).badgeLabel;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        foregroundColor: Colors.white,
+        title: Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        actions: [
+          IconButton(
+            onPressed: widget.onSaveToGallery,
+            icon: const Icon(Icons.photo_library_outlined),
+            tooltip: '갤러리 저장',
+          ),
+          IconButton(
+            onPressed: widget.onShare,
+            icon: const Icon(Icons.ios_share_rounded),
+            tooltip: '공유',
+          ),
+        ],
+      ),
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: _error != null
+                    ? Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                      )
+                    : !_ready
+                        ? const CircularProgressIndicator(color: Colors.white)
+                        : GestureDetector(
+                            onTap: () {
+                              if (_controller.value.isPlaying) {
+                                _controller.pause();
+                              } else {
+                                _controller.play();
+                              }
+                            },
+                            child: AspectRatio(
+                              aspectRatio: _controller.value.aspectRatio > 0
+                                  ? _controller.value.aspectRatio
+                                  : 16 / 9,
+                              child: VideoPlayer(_controller),
+                            ),
+                          ),
+              ),
+            ),
+            if (_ready)
+              ValueListenableBuilder<VideoPlayerValue>(
+                valueListenable: _controller,
+                builder: (context, value, _) {
+                  final dur = value.duration;
+                  final pos = value.position;
+                  return Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+                    child: Column(
+                      children: [
+                        VideoProgressIndicator(
+                          _controller,
+                          allowScrubbing: true,
+                          colors: const VideoProgressColors(
+                            playedColor: Color(0xFF3182F6),
+                            bufferedColor: Colors.white30,
+                            backgroundColor: Colors.white12,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            IconButton(
+                              onPressed: () {
+                                if (value.isPlaying) {
+                                  _controller.pause();
+                                } else {
+                                  _controller.play();
+                                }
+                              },
+                              icon: Icon(
+                                value.isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                                color: Colors.white,
+                                size: 28,
+                              ),
+                            ),
+                            Text(
+                              '${_fmt(pos)} / ${_fmt(dur)}',
+                              style: const TextStyle(color: Colors.white70, fontSize: 13),
+                            ),
+                            const Spacer(),
+                            FilledButton.tonalIcon(
+                              onPressed: widget.onSaveToGallery,
+                              icon: const Icon(Icons.photo_library_outlined, size: 17),
+                              label: const Text('갤러리 저장'),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton.icon(
+                              onPressed: widget.onShare,
+                              icon: const Icon(Icons.ios_share_rounded, size: 17),
+                              label: const Text('공유'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
+          ],
         ),
       ),
     );

@@ -112,6 +112,11 @@ abstract final class NativeBridge {
   /// 앱 내부 영구 저장 폴더 경로 (추억 영상 클립 보관용).
   static Future<String?> getAppFilesDir() => _call<String>('getAppFilesDir');
 
+  /// 로컬 MP4 영상을 기기 갤러리(iOS 사진 앱 / 안드로이드 Movies/CatCam)에 바로 저장한다.
+  /// 성공하면 null, 실패하면 사람이 읽을 안내 문구를 반환한다.
+  static Future<String?> saveVideoToGallery(String filePath) =>
+      _call<String>('saveVideoToGallery', filePath);
+
   static Future<void> stopPetDetection() {
     if (!supportsPetDetection) return Future.value();
     return _call<void>('stopPetDetection');
